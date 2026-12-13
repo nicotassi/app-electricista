@@ -2,14 +2,15 @@
 /* App Brian Byrne - Fase 1. Datos guardados en el celular (localStorage). */
 const KEY = 'brian_app_v1';
 const DEF = {
-  clientes: [], presupuestos: [], precios: [], trabajos: [], cobros: [], gastos: [], fotos: [],
+  clientes: [], presupuestos: [], precios: [], trabajos: [], cobros: [], gastos: [], fotos: [], stock: [], biblioteca: [],
   config: {
-    negocio: 'Brian Byrne', sub: 'Electricidad y aire acondicionado', tel: '', logo: '', alias: '',
+    negocio: 'Brian Byrne', sub: 'Electricidad y aire acondicionado', tel: '', logo: '', alias: '', dolar: '', kwh: '', garantiaMeses: 12, resena: '',
     validez: 7, mantMeses: 12,
     condiciones: 'Precios sujetos a variación pasada la fecha de validez. Seña del 50% para reservar fecha. Garantía de instalación según corresponda.'
   }
 };
-const KINDS = ['clientes', 'presupuestos', 'precios', 'trabajos', 'cobros', 'gastos', 'fotos'];
+const KINDS = ['clientes', 'presupuestos', 'precios', 'trabajos', 'cobros', 'gastos', 'fotos', 'stock', 'biblioteca'];
+const EXTRA = {}; // vistas extra (fase3.js)
 let db = structuredClone(DEF); // se carga al iniciar (ver sync.js)
 function normalize(d) {
   const o = { ...structuredClone(DEF), ...(d || {}), config: { ...DEF.config, ...((d && d.config) || {}) } };
@@ -31,8 +32,10 @@ const diffDays = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 
 const fdate = s => s ? s.split('-').reverse().join('/') : '';
 const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? 0 : n; };
 const cliente = id => db.clientes.find(c => c.id === id);
-const total = p => p.items.reduce((a, i) => a + num(i.cant) * num(i.precio), 0);
-const costoTotal = p => p.items.reduce((a, i) => a + num(i.cant) * num(i.costo), 0);
+const total = p => p.items.reduce((a, i) => i.opc ? a : a + num(i.cant) * num(i.precio), 0);
+const pvp = x => num(x.usd) > 0 && num(db.config.dolar) > 0 ? Math.round(num(x.usd) * num(db.config.dolar)) : num(x.precio);
+const cst = x => num(x.costoUsd) > 0 && num(db.config.dolar) > 0 ? Math.round(num(x.costoUsd) * num(db.config.dolar)) : num(x.costo);
+const costoTotal = p => p.items.reduce((a, i) => i.opc ? a : a + num(i.cant) * num(i.costo), 0);
 const estadoReal = p => (p.estado === 'enviado' && today() > addDays(p.fecha, num(p.validez))) ? 'vencido' : p.estado;
 const pagado = p => db.cobros.filter(c => c.presId === p.id).reduce((a, c) => a + num(c.monto), 0);
 const saldo = p => total(p) - pagado(p);
@@ -71,9 +74,9 @@ function modal(title, body, onSubmit, okText = 'Guardar') {
 let view = 'inicio', param = null, draft = null, filtro = 'todos', busca = '';
 function go(v, p) { view = v; param = p || null; busca = ''; render(); window.scrollTo(0, 0); }
 function render() {
-  const fn = { inicio: vInicio, clientes: vClientes, cliente: vCliente, presupuestos: vPresupuestos, editor: vEditor, precios: vPrecios, ajustes: vAjustes, agenda: vAgenda, trabajo: vTrabajo, caja: vCaja, mas: vMas }[view] || vInicio;
+  const fn = { inicio: vInicio, clientes: vClientes, cliente: vCliente, presupuestos: vPresupuestos, editor: vEditor, precios: vPrecios, ajustes: vAjustes, agenda: vAgenda, trabajo: vTrabajo, caja: vCaja, mas: vMas }[view] || EXTRA[view] || vInicio;
   $('#app').innerHTML = fn();
-  const nav = { cliente: 'clientes', editor: 'presupuestos', trabajo: 'agenda', precios: 'mas', ajustes: 'mas' }[view] || view;
+  const nav = { cliente: 'clientes', editor: 'presupuestos', trabajo: 'agenda', precios: 'mas', ajustes: 'mas' }[view] || (EXTRA[view] ? 'mas' : view);
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.go === nav));
 }
 
@@ -111,7 +114,7 @@ function vInicio() {
     return `<div class="card item" data-a="abrirPres" data-id="${p.id}"><div><b>#${p.num} · ${esc(c ? c.nombre : 'Sin cliente')}</b><span class="sub">${money(total(p))} · enviado hace ${dias} día${dias === 1 ? '' : 's'}</span></div><span class="badge ${estadoReal(p)}">${estadoReal(p)}</span></div>`;
   }).join('') : ''}
   ${mant.length ? `<h2>Mantenimientos</h2>` + mant.map(({ c, e, prox, dias }) =>
-    `<div class="card item" data-a="abrirCliente" data-id="${c.id}"><div><b>${esc(c.nombre)}</b><span class="sub">${esc(e.marca)} ${esc(e.modelo)} · ${dias < 0 ? 'atrasado ' + (-dias) + ' días' : 'en ' + dias + ' días'} (${fdate(prox)})</span></div><span>›</span></div>`).join('') : ''}`;
+    `<div class="card item" data-a="abrirCliente" data-id="${c.id}"><div><b>${esc(c.nombre)}</b><span class="sub">${esc(e.marca)} ${esc(e.modelo)} · ${dias < 0 ? 'atrasado ' + (-dias) + ' días' : 'en ' + dias + ' días'} (${fdate(prox)})</span></div>${c.tel ? `<a class="btn ok sm" target="_blank" rel="noopener" onclick="event.stopPropagation()" href="${waLink(c.tel, 'Hola ' + c.nombre.split(' ')[0] + '! Ya toca el mantenimiento de tu aire acondicionado (' + e.marca + ' ' + e.modelo + '): limpieza, control de gas y desagüe. ¿Te reservo un turno? — ' + db.config.negocio)}">Avisar</a>` : '<span>›</span>'}</div>`).join('') : ''}`;
 }
 
 /* ---------- CLIENTES ---------- */
@@ -158,7 +161,8 @@ function vCliente() {
     <div class="sub">${e.serie ? 'N° serie: ' + esc(e.serie) + ' · ' : ''}${e.fecha ? 'Instalado: ' + fdate(e.fecha) : ''}${prox ? ' · Próx. mantenimiento: ' + fdate(prox) : ''}</div>
     ${e.notas ? `<div class="sub">${esc(e.notas)}</div>` : ''}
     <div class="row"><button class="btn sm ghost" data-a="editEquipo" data-id="${c.id}" data-eq="${e.id}">Editar</button>
-    ${e.fecha ? `<button class="btn sm ghost" data-a="mantHecho" data-id="${c.id}" data-eq="${e.id}">Mantenimiento hecho hoy</button>` : ''}</div></div>`;
+    ${e.fecha ? `<button class="btn sm ghost" data-a="mantHecho" data-id="${c.id}" data-eq="${e.id}">Mantenimiento hecho hoy</button>` : ''}
+    <button class="btn sm ghost" data-a="garantia" data-id="${c.id}" data-eq="${e.id}">📜 Garantía</button><button class="btn sm ghost" data-a="qrEquipo" data-id="${c.id}" data-eq="${e.id}">▦ QR</button></div></div>`;
   }).join('') || '<div class="empty">Sin equipos cargados.</div>'}
   <button class="btn ghost" data-a="nuevoEquipo" data-id="${c.id}">+ Agregar equipo</button>
   <h2>Trabajos</h2>
@@ -210,8 +214,9 @@ function vEditor() {
     <input data-i="${i}" data-f="desc" placeholder="Descripción" value="${esc(it.desc)}">
     <input data-i="${i}" data-f="cant" inputmode="decimal" value="${esc(it.cant)}" aria-label="Cantidad">
     <input data-i="${i}" data-f="precio" inputmode="decimal" value="${esc(it.precio)}" aria-label="Precio">
+    <button data-a="optItem" data-id="${i}" aria-label="Opcional" title="Marcar como opcional (el cliente elige)">${it.opc ? '★' : '☆'}</button>
     <button data-a="delItem" data-id="${i}" aria-label="Quitar">✕</button></div>`).join('') || '<div class="empty">Agregá mano de obra, materiales y adicionales.</div>'}</div>
-  <div class="sub">Descripción · Cant. · Precio unitario</div>
+  <div class="sub">Descripción · Cant. · Precio unitario · ★ = opcional (el cliente elige, no suma al total)</div>
   <div class="row"><button class="btn ghost" data-a="addLista">+ Del listado</button><button class="btn ghost" data-a="addManual">+ Línea manual</button></div>
   <div class="total">Total: <span id="tot">${money(t)}</span></div>
   <div class="sub" style="text-align:right">Ganancia estimada: <span id="gan">${money(g)}</span> (solo para vos, no aparece en el PDF)</div>
@@ -238,7 +243,8 @@ function guardarDraft(silencioso) {
 }
 function textoWsp(p) {
   const c = cliente(p.clienteId);
-  const lineas = p.items.map(i => `• ${i.desc}${num(i.cant) !== 1 ? ' x' + i.cant : ''}: ${money(num(i.cant) * num(i.precio))}`).join('\n');
+  const ln = i => `• ${i.desc}${num(i.cant) !== 1 ? ' x' + i.cant : ''}: ${money(num(i.cant) * num(i.precio))}`;
+  const lineas = p.items.filter(i => !i.opc).map(ln).join('\n') + (p.items.some(i => i.opc) ? '\n\n*Opcionales (se suman si te interesan):*\n' + p.items.filter(i => i.opc).map(ln).join('\n') : '');
   return `Hola ${c ? c.nombre.split(' ')[0] : ''}! Te paso el presupuesto N° ${p.num} de ${db.config.negocio}:\n\n${lineas}\n\n*TOTAL: ${money(total(p))}*\nVálido hasta el ${fdate(addDays(p.fecha, num(p.validez)))}.\n\nCualquier duda avisame 🙂`;
 }
 function pdfPres(p) {
@@ -248,7 +254,7 @@ function pdfPres(p) {
   <div>Fecha: ${fdate(p.fecha)} · Válido hasta: ${fdate(addDays(p.fecha, num(p.validez)))}</div>
   <div style="margin-top:8px"><b>Cliente:</b> ${esc(c.nombre || '')}${c.dir ? ' · ' + esc(c.dir) : ''}${c.tel ? ' · ' + esc(c.tel) : ''}</div>
   <table><tr><th>Descripción</th><th class="r">Cant.</th><th class="r">Unitario</th><th class="r">Subtotal</th></tr>
-  ${p.items.map(i => `<tr><td>${esc(i.desc)}</td><td class="r">${esc(i.cant)}</td><td class="r">${money(i.precio)}</td><td class="r">${money(num(i.cant) * num(i.precio))}</td></tr>`).join('')}</table>
+  ${p.items.map(i => `<tr><td>${esc(i.desc)}${i.opc ? ' <i>(opcional)</i>' : ''}</td><td class="r">${esc(i.cant)}</td><td class="r">${money(i.precio)}</td><td class="r">${money(num(i.cant) * num(i.precio))}</td></tr>`).join('')}</table>
   <div class="tot">TOTAL: ${money(total(p))}</div>
   <p style="white-space:pre-wrap;font-size:12px">${esc(p.notas)}</p>`;
   const t = document.title; document.title = `Presupuesto ${p.num} - ${c.nombre || ''}`;
@@ -268,15 +274,17 @@ function vPrecios() {
 function listaPrecios(lista) {
   if (!lista.length) return '<div class="empty">Lista vacía. Cargá tus trabajos y materiales con costo y precio de venta.</div>';
   return lista.map(x => {
-    const mg = num(x.costo) > 0 ? Math.round((num(x.precio) - num(x.costo)) / num(x.costo) * 100) : null;
-    return `<div class="card item" data-a="editPrecio" data-id="${x.id}"><div><b>${esc(x.nombre)}</b><span class="sub">${esc(x.tipo)} · costo ${money(x.costo)}${mg !== null ? ` · margen ${mg}%` : ''}</span></div><b>${money(x.precio)}</b></div>`;
+    const mg = cst(x) > 0 ? Math.round((pvp(x) - cst(x)) / cst(x) * 100) : null;
+    return `<div class="card item" data-a="editPrecio" data-id="${x.id}"><div><b>${esc(x.nombre)}</b><span class="sub">${esc(x.tipo)} ${num(x.usd) > 0 ? ' · USD ' + num(x.usd) : ''} · costo ${money(cst(x))}${mg !== null ? ` · margen ${mg}%` : ''}</span></div><b>${money(pvp(x))}</b></div>`;
   }).join('');
 }
 function formPrecio(x = {}) {
   return fld('Nombre *', 'nombre', x.nombre, 'text', 'required') +
     `<label>Tipo</label><select name="tipo">${TIPOS.map(t => `<option ${t === x.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select>` +
     fld('Costo (lo que te sale a vos)', 'costo', x.costo ?? '', 'text', 'inputmode="decimal"') +
-    fld('Precio de venta *', 'precio', x.precio ?? '', 'text', 'inputmode="decimal" required');
+    fld('Precio de venta en pesos *', 'precio', x.precio ?? '', 'text', 'inputmode="decimal" required') +
+    `<div class="sub" style="margin-top:8px">Opcional: si lo fijás en dólares, el precio en pesos se calcula con la cotización de Ajustes.</div>` +
+    fld('Precio de venta en USD', 'usd', x.usd ?? '', 'text', 'inputmode="decimal"') + fld('Costo en USD', 'costoUsd', x.costoUsd ?? '', 'text', 'inputmode="decimal"');
 }
 
 /* ---------- AJUSTES ---------- */
@@ -284,7 +292,7 @@ function vAjustes() {
   const k = db.config;
   return `<h1>Ajustes</h1>
   <form id="cfg" class="card">
-    ${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}${fld('Alias / CBU para transferencias', 'alias', k.alias)}
+    ${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}${fld('Alias / CBU para transferencias', 'alias', k.alias)}${fld('Cotización del dólar (para precios en USD)', 'dolar', k.dolar, 'text', 'inputmode="decimal"')}${fld('Precio del kWh (para calcular consumo)', 'kwh', k.kwh, 'text', 'inputmode="decimal"')}${fld('Garantía por defecto (meses)', 'garantiaMeses', k.garantiaMeses, 'number')}${fld('Link para reseñas (Google Maps, etc.)', 'resena', k.resena)}
     ${fld('Validez por defecto de presupuestos (días)', 'validez', k.validez, 'number')}${fld('Mantenimiento cada (meses)', 'mantMeses', k.mantMeses, 'number')}
     ${fld('Condiciones por defecto', 'condiciones', k.condiciones, 'textarea')}
     <label>Logo</label>${k.logo ? `<img src="${k.logo}" style="max-height:60px;display:block;margin-bottom:6px" alt="">` : ''}<input type="file" id="logo" accept="image/*">
@@ -332,11 +340,12 @@ document.addEventListener('click', e => {
     addManual: () => { draft.items.push({ desc: '', cant: 1, precio: '', costo: 0 }); render(); const l = document.querySelectorAll('#items .line'); if (l.length) l[l.length - 1].querySelector('input').focus(); },
     addLista: () => {
       if (!db.precios.length) return toast('Primero cargá tu lista en Precios');
-      modal('Agregar del listado', `<label>Ítem</label><select name="pid">${db.precios.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(x => `<option value="${x.id}">${esc(x.nombre)} — ${money(x.precio)}</option>`).join('')}</select>` + fld('Cantidad', 'cant', 1, 'text', 'inputmode="decimal"'), f => {
+      modal('Agregar del listado', `<label>Ítem</label><select name="pid">${db.precios.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(x => `<option value="${x.id}">${esc(x.nombre)} — ${money(pvp(x))}</option>`).join('')}</select>` + fld('Cantidad', 'cant', 1, 'text', 'inputmode="decimal"'), f => {
         const x = db.precios.find(y => y.id === f.pid);
-        draft.items.push({ desc: x.nombre, cant: num(f.cant) || 1, precio: x.precio, costo: x.costo || 0 }); render();
+        draft.items.push({ desc: x.nombre, cant: num(f.cant) || 1, precio: pvp(x), costo: cst(x) }); render();
       }, 'Agregar');
     },
+    optItem: () => { const it = draft.items[Number(id)]; it.opc = !it.opc; render(); },
     delItem: () => { draft.items.splice(Number(id), 1); render(); },
     guardarPres: () => { if (guardarDraft()) render(); },
     wspPres: () => {
@@ -349,11 +358,11 @@ document.addEventListener('click', e => {
     },
     pdfPres: () => { if (guardarDraft(true)) { render(); pdfPres(draft); } },
     delPres: () => { if (confirm('¿Eliminar este presupuesto?')) { db.presupuestos = db.presupuestos.filter(p => p.id !== draft.id); save(); draft = null; go('presupuestos'); } },
-    nuevoPrecio: () => modal('Nuevo ítem', formPrecio(), f => { db.precios.push({ id: uid(), nombre: f.nombre, tipo: f.tipo, costo: num(f.costo), precio: num(f.precio) }); save(); render(); }),
+    nuevoPrecio: () => modal('Nuevo ítem', formPrecio(), f => { db.precios.push({ id: uid(), nombre: f.nombre, tipo: f.tipo, costo: num(f.costo), precio: num(f.precio), usd: num(f.usd), costoUsd: num(f.costoUsd) }); save(); render(); }),
     editPrecio: () => {
       const x = db.precios.find(y => y.id === id);
       modal('Editar ítem', formPrecio(x) + `<label><input type="checkbox" name="borrar" style="width:auto"> Eliminar este ítem</label>`, f => {
-        if (f.borrar) db.precios = db.precios.filter(y => y.id !== id); else Object.assign(x, { nombre: f.nombre, tipo: f.tipo, costo: num(f.costo), precio: num(f.precio) });
+        if (f.borrar) db.precios = db.precios.filter(y => y.id !== id); else Object.assign(x, { nombre: f.nombre, tipo: f.tipo, costo: num(f.costo), precio: num(f.precio), usd: num(f.usd), costoUsd: num(f.costoUsd) });
         save(); render();
       });
     },
@@ -365,7 +374,7 @@ document.addEventListener('click', e => {
           const k = 1 + num(f.pct) / 100;
           if (k <= 0) { toast('Porcentaje inválido'); return false; }
           let n = 0;
-          db.precios.forEach(x => { if (f.tipo && x.tipo !== f.tipo) return; x.precio = Math.round(num(x.precio) * k); if (f.que === 'ambos') x.costo = Math.round(num(x.costo) * k); n++; });
+          db.precios.forEach(x => { if (f.tipo && x.tipo !== f.tipo) return; x.precio = Math.round(num(x.precio) * k); if (num(x.usd)) x.usd = Math.round(num(x.usd) * k * 100) / 100; if (f.que === 'ambos') { x.costo = Math.round(num(x.costo) * k); if (num(x.costoUsd)) x.costoUsd = Math.round(num(x.costoUsd) * k * 100) / 100; } n++; });
           save(); render(); toast(`${n} precios actualizados`);
         }, 'Aplicar');
     },
@@ -422,7 +431,7 @@ document.addEventListener('submit', e => {
   if (e.target.id !== 'cfg') return;
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  Object.assign(db.config, f, { validez: num(f.validez) || 7, mantMeses: num(f.mantMeses) || 12 });
+  Object.assign(db.config, f, { validez: num(f.validez) || 7, mantMeses: num(f.mantMeses) || 12, garantiaMeses: num(f.garantiaMeses) || 12 });
   save(); toast('Ajustes guardados ✔'); render();
 });
 

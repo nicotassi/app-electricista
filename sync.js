@@ -146,6 +146,7 @@ async function boot() {
   }
   collect(); flush();
   render();
+  if (typeof handleHash === 'function') { handleHash(); addEventListener('hashchange', handleHash); }
   if (meta.key) schedSync(500);
   setInterval(() => { if (meta.key) sync(); else updateBadge(); }, 60000);
   addEventListener('online', () => schedSync(500));

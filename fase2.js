@@ -202,14 +202,6 @@ function openGasto(ex = null) {
   });
 }
 
-/* ---------- MÁS ---------- */
-function vMas() {
-  return `<h1>Más</h1>
-  <div class="card item" data-go="precios"><div><b>💲 Precios y materiales</b><span class="sub">Lista de precios, costos y actualización por %</span></div><span>›</span></div>
-  <div class="card item" data-go="ajustes"><div><b>⚙️ Ajustes</b><span class="sub">Datos del negocio, logo, sincronización y backup</span></div><span>›</span></div>
-  ${syncBadge()}<p class="sub">Próximamente: garantías, avisos de mantenimiento por WhatsApp, stock, calculadoras y números del negocio.</p>`;
-}
-
 /* ---------- acciones ---------- */
 const B = {
   syncAhora: () => { if (!meta.key) return go('ajustes'); sync(true); },

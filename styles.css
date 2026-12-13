@@ -30,7 +30,7 @@ textarea{min-height:70px}
 #nav button.on{color:var(--pri);font-weight:700}
 .modal{position:fixed;inset:0;background:#0008;display:flex;align-items:flex-end;justify-content:center;z-index:20}
 .sheet{background:var(--card);width:100%;max-width:720px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px}
-.line{display:grid;grid-template-columns:1fr 62px 92px 34px;gap:6px;margin-bottom:8px;align-items:center}
+.line{display:grid;grid-template-columns:1fr 54px 84px 28px 28px;gap:6px;margin-bottom:8px;align-items:center}
 .line input{padding:9px}.line button{border:0;background:none;font-size:20px;color:var(--bad)}
 .total{font-size:22px;font-weight:800;text-align:right;margin:10px 0}
 .back{background:none;border:0;color:var(--pri);font-size:16px;padding:4px 0;margin-bottom:6px}
