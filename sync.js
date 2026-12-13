@@ -127,6 +127,7 @@ function updateBadge() { const el = document.getElementById('syncb'); if (el) el
 function syncCard() {
   return `<div class="card"><div class="sub">Cuenta</div><b style="font-size:1.1rem;word-break:break-all">${esc(meta.email || '')}</b><p>${badgeHtml()}</p>
     <div class="row"><button class="btn" data-a="syncAhora">Sincronizar ahora</button><button class="btn ghost" data-a="salir">Cerrar sesión</button></div>
+    <div class="row"><button class="btn ghost sm" data-a="cambiarClave">Cambiar contraseña</button></div>
     <p class="sub">Tus datos se guardan primero en este celular y se suben solos cuando hay internet.</p></div>`;
 }
 
@@ -141,6 +142,7 @@ EXTRA.auth = function vAuth() {
   const reg = authMode === 'registro';
   return `<div class="auth-wrap">
     <div class="auth-logo"><svg viewBox="0 0 512 512"><path d="M290 70 150 290h92l-28 152 148-228h-96z" fill="#e8884f"/></svg></div>
+    ${installCard(true)}
     <h1>${esc(db.config.negocio)}</h1><div class="sub">${esc(db.config.sub)}</div>
     <div class="seg"><button data-a="authModo" data-id="login" class="${!reg ? 'on' : ''}">Ingresar</button><button data-a="authModo" data-id="registro" class="${reg ? 'on' : ''}">Crear cuenta</button></div>
     <form id="authf" autocomplete="on">
@@ -190,6 +192,21 @@ async function salir() {
   await flush(); authMode = 'login'; authErr = ''; go('auth');
 }
 Object.assign(B, {
+  instOcultar: () => { try { localStorage.setItem('brian_inst_off', '1'); } catch (_) { /* nada */ } render(); },
+  copiarLink: () => { const u = location.href.split('#')[0]; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast('Link copiado ✔'), () => toast(u)); },
+  instAndroid: async () => { if (!promptAndroid) return; promptAndroid.prompt(); try { await promptAndroid.userChoice; } catch (_) { /* nada */ } promptAndroid = null; render(); },
+  cambiarClave: () => modal('Cambiar contraseña',
+    fld('Contraseña actual', 'old', '', 'password', 'required autocomplete="current-password"') +
+    fld('Contraseña nueva (mínimo 8 caracteres)', 'nueva', '', 'password', 'required minlength="8" autocomplete="new-password"') +
+    fld('Repetí la contraseña nueva', 'nueva2', '', 'password', 'required autocomplete="new-password"'), f => {
+      if (f.nueva !== f.nueva2) { toast('Las contraseñas nuevas no coinciden'); return false; }
+      if (!navigator.onLine) { toast('Necesitás internet para cambiarla'); return false; }
+      callRpc('brian_change_password', { p_token: meta.token, p_old: f.old, p_new: f.nueva }).then(r => {
+        if (r.error) toast(r.error === 'credenciales' ? 'La contraseña actual no es correcta' : AUTH_MSG[r.error] || 'No se pudo cambiar');
+        else { closeModals(); toast('Contraseña cambiada ✔'); }
+      }).catch(() => toast('No se pudo cambiar. Probá de nuevo.'));
+      return false;
+    }, 'Cambiar'),
   authModo: (el, id) => { authMode = id; authErr = ''; render(); },
   syncAhora: () => sync(true),
   salir

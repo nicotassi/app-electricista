@@ -95,7 +95,7 @@ function vInicio() {
   const vacio = !db.clientes.length && !db.presupuestos.length;
   const prox = trabHoy[0], pc = prox && cliente(prox.clienteId);
   const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
-  return `<div class="eyebrow">${esc(fecha)}</div>
+  return `${installCard()}<div class="eyebrow">${esc(fecha)}</div>
   <h1>Hola, ${esc(db.config.negocio.split(' ')[0])}</h1>
   <div class="hero" data-go="agenda">
     <div class="k">Trabajos de hoy</div><div class="bignum">${trabHoy.length}</div>
@@ -304,6 +304,27 @@ function vAjustes() {
   <div class="row"><button class="btn" data-a="backup">⬇️ Descargar backup</button><label class="btn ghost" style="margin:0">⬆️ Restaurar<input type="file" id="restore" accept=".json" hidden></label></div></div>`;
 }
 
+/* ---------- instalación como app ---------- */
+const UA = navigator.userAgent;
+const ES_IOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const ES_SAFARI = ES_IOS && /Safari/.test(UA) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA|FBAN|FBAV|Instagram|Line\/|WhatsApp|Snapchat/.test(UA);
+const ES_APP = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+let promptAndroid = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); promptAndroid = e; if (view === 'inicio' || view === 'auth') render(); });
+const ICONO_COMPARTIR = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-4px"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+function installCard(fija) {
+  if (ES_APP) return '';
+  if (!fija && localStorage.getItem('brian_inst_off')) return '';
+  const ocultar = fija ? '' : '<div class="row"><button class="btn ghost sm" data-a="instOcultar">Ya la instalé / Ocultar</button></div>';
+  if (ES_IOS && !ES_SAFARI) return `<div class="card inst"><b>📲 Para instalarla, abrí este link en Safari</b><p class="sub">Desde este navegador no se puede instalar. Copiá el link, abrí Safari y pegalo.</p><div class="row"><button class="btn" data-a="copiarLink">Copiar link</button></div>${ocultar}</div>`;
+  if (ES_IOS) return `<div class="card inst"><b>📲 Instalá la app en tu iPhone</b>
+    <ol class="steps"><li>Tocá el botón <b>Compartir</b> ${ICONO_COMPARTIR} <span class="sub">(abajo en el medio de Safari)</span></li>
+    <li>Deslizá hacia arriba y tocá <b>«Agregar a pantalla de inicio»</b> ➕</li>
+    <li>Tocá <b>«Agregar»</b> arriba a la derecha</li></ol>
+    <p class="sub">Después abrila desde el ícono nuevo de tu pantalla de inicio: se abre como una app, a pantalla completa.</p>${ocultar}</div>`;
+  if (promptAndroid) return `<div class="card inst"><b>📲 Instalá la app en tu celular</b><div class="row"><button class="btn" data-a="instAndroid">Instalar</button></div>${ocultar}</div>`;
+  return '';
+}
 /* ---------- tamaño de letra ---------- */
 const FS = [['Normal', 1], ['Grande', 1.15], ['Muy grande', 1.3], ['Enorme', 1.45]];
 function fsActual() { const f = parseFloat(localStorage.getItem('brian_fs')); return f >= 1 && f <= 1.6 ? f : 1; }
