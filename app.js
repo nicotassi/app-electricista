@@ -2,24 +2,21 @@
 /* App Brian Byrne - Fase 1. Datos guardados en el celular (localStorage). */
 const KEY = 'brian_app_v1';
 const DEF = {
-  clientes: [], presupuestos: [], precios: [],
+  clientes: [], presupuestos: [], precios: [], trabajos: [], cobros: [], gastos: [], fotos: [],
   config: {
-    negocio: 'Brian Byrne', sub: 'Electricidad y aire acondicionado', tel: '', logo: '',
+    negocio: 'Brian Byrne', sub: 'Electricidad y aire acondicionado', tel: '', logo: '', alias: '',
     validez: 7, mantMeses: 12,
     condiciones: 'Precios sujetos a variación pasada la fecha de validez. Seña del 50% para reservar fecha. Garantía de instalación según corresponda.'
   }
 };
-let db = load();
-function load() {
-  try {
-    const d = JSON.parse(localStorage.getItem(KEY)) || {};
-    return { ...structuredClone(DEF), ...d, config: { ...DEF.config, ...(d.config || {}) } };
-  } catch (e) { return structuredClone(DEF); }
+const KINDS = ['clientes', 'presupuestos', 'precios', 'trabajos', 'cobros', 'gastos', 'fotos'];
+let db = structuredClone(DEF); // se carga al iniciar (ver sync.js)
+function normalize(d) {
+  const o = { ...structuredClone(DEF), ...(d || {}), config: { ...DEF.config, ...((d && d.config) || {}) } };
+  KINDS.forEach(k => { if (!Array.isArray(o[k])) o[k] = []; });
+  return o;
 }
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(db)); }
-  catch (e) { toast('⚠️ No se pudo guardar (poco espacio). Hacé un backup.'); }
-}
+function save() { collect(); persist(); schedSync(); }
 
 /* ---------- utilidades ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -37,6 +34,9 @@ const cliente = id => db.clientes.find(c => c.id === id);
 const total = p => p.items.reduce((a, i) => a + num(i.cant) * num(i.precio), 0);
 const costoTotal = p => p.items.reduce((a, i) => a + num(i.cant) * num(i.costo), 0);
 const estadoReal = p => (p.estado === 'enviado' && today() > addDays(p.fecha, num(p.validez))) ? 'vencido' : p.estado;
+const pagado = p => db.cobros.filter(c => c.presId === p.id).reduce((a, c) => a + num(c.monto), 0);
+const saldo = p => total(p) - pagado(p);
+const porCobrar = () => db.presupuestos.filter(p => p.estado === 'aceptado' && saldo(p) > 0.5);
 const ESTADOS = ['borrador', 'enviado', 'aceptado', 'rechazado'];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 function toast(t) {
@@ -71,17 +71,20 @@ function modal(title, body, onSubmit, okText = 'Guardar') {
 let view = 'inicio', param = null, draft = null, filtro = 'todos', busca = '';
 function go(v, p) { view = v; param = p || null; busca = ''; render(); window.scrollTo(0, 0); }
 function render() {
-  const fn = { inicio: vInicio, clientes: vClientes, cliente: vCliente, presupuestos: vPresupuestos, editor: vEditor, precios: vPrecios, ajustes: vAjustes }[view];
+  const fn = { inicio: vInicio, clientes: vClientes, cliente: vCliente, presupuestos: vPresupuestos, editor: vEditor, precios: vPrecios, ajustes: vAjustes, agenda: vAgenda, trabajo: vTrabajo, caja: vCaja, mas: vMas }[view] || vInicio;
   $('#app').innerHTML = fn();
-  const nav = { cliente: 'clientes', editor: 'presupuestos' }[view] || view;
+  const nav = { cliente: 'clientes', editor: 'presupuestos', trabajo: 'agenda', precios: 'mas', ajustes: 'mas' }[view] || view;
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.go === nav));
 }
 
 /* ---------- INICIO ---------- */
 function vInicio() {
   const hoy = today(), mes = hoy.slice(0, 7);
-  const aceptMes = db.presupuestos.filter(p => p.estado === 'aceptado' && (p.fechaAcept || p.fecha).slice(0, 7) === mes);
-  const abiertos = db.presupuestos.filter(p => ['enviado'].includes(estadoReal(p)));
+  const cobMes = db.cobros.filter(c => c.fecha.slice(0, 7) === mes).reduce((a, c) => a + num(c.monto), 0);
+  const deuda = porCobrar().reduce((a, p) => a + saldo(p), 0);
+  const abiertos = db.presupuestos.filter(p => estadoReal(p) === 'enviado');
+  const trabHoy = db.trabajos.filter(t => t.fecha === hoy && t.estado !== 'cancelado').sort((a, b) => (a.hora || '').localeCompare(b.hora || ''));
+  const semana = db.trabajos.filter(t => t.fecha > hoy && t.fecha <= addDays(hoy, 7) && t.estado === 'pendiente').sort((a, b) => (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || '')));
   const seguir = db.presupuestos.filter(p => p.estado === 'enviado').map(p => ({ p, dias: diffDays(p.fechaEnvio || p.fecha, hoy) }))
     .filter(x => x.dias >= 3 || estadoReal(x.p) === 'vencido').sort((a, b) => b.dias - a.dias);
   const mant = [];
@@ -92,20 +95,23 @@ function vInicio() {
   }));
   mant.sort((a, b) => a.dias - b.dias);
   const vacio = !db.clientes.length && !db.presupuestos.length;
-  return `<h1>Hola, ${esc(db.config.negocio.split(' ')[0])} 👋</h1>
+  return `<h1>Hola, ${esc(db.config.negocio.split(' ')[0])} 👋</h1>${syncBadge()}
   <div class="grid">
-    <div class="stat"><small>Aceptado este mes</small><strong>${money(aceptMes.reduce((a, p) => a + total(p), 0))}</strong></div>
-    <div class="stat"><small>Esperando respuesta</small><strong>${abiertos.length}</strong><small>${money(abiertos.reduce((a, p) => a + total(p), 0))}</small></div>
+    <div class="stat" data-go="caja"><small>Plata por cobrar</small><strong>${money(deuda)}</strong></div>
+    <div class="stat" data-go="caja"><small>Cobrado este mes</small><strong>${money(cobMes)}</strong></div>
+    <div class="stat" data-go="presupuestos"><small>Esperando respuesta</small><strong>${abiertos.length}</strong><small>${money(abiertos.reduce((a, p) => a + total(p), 0))}</small></div>
+    <div class="stat" data-go="agenda"><small>Trabajos de hoy</small><strong>${trabHoy.length}</strong><small>${semana.length} más esta semana</small></div>
   </div>
-  <div class="row"><button class="btn" data-a="nuevoPres">+ Presupuesto</button><button class="btn ghost" data-a="nuevoCliente">+ Cliente</button></div>
-  ${vacio ? `<div class="empty">Empezá cargando tu primer cliente y armando un presupuesto.<br>Después cargá tu lista de precios en <b>Precios</b> para presupuestar en segundos.</div>` : ''}
+  <div class="row"><button class="btn" data-a="nuevoPres">+ Presupuesto</button><button class="btn ghost" data-a="nuevoCliente">+ Cliente</button><button class="btn ghost" data-a="nuevoTrabajo">+ Trabajo</button></div>
+  ${vacio ? `<div class="empty">Empezá cargando tu primer cliente y armando un presupuesto.<br>Después cargá tu lista de precios en <b>Más → Precios</b> para presupuestar en segundos.</div>` : ''}
+  ${trabHoy.length ? `<h2>Hoy</h2>` + trabHoy.map(filaTrabajo).join('') : ''}
+  ${semana.length ? `<h2>Esta semana</h2>` + semana.map(filaTrabajo).join('') : ''}
   ${seguir.length ? `<h2>Hacer seguimiento</h2>` + seguir.map(({ p, dias }) => {
     const c = cliente(p.clienteId);
     return `<div class="card item" data-a="abrirPres" data-id="${p.id}"><div><b>#${p.num} · ${esc(c ? c.nombre : 'Sin cliente')}</b><span class="sub">${money(total(p))} · enviado hace ${dias} día${dias === 1 ? '' : 's'}</span></div><span class="badge ${estadoReal(p)}">${estadoReal(p)}</span></div>`;
   }).join('') : ''}
   ${mant.length ? `<h2>Mantenimientos</h2>` + mant.map(({ c, e, prox, dias }) =>
-    `<div class="card item" data-a="abrirCliente" data-id="${c.id}"><div><b>${esc(c.nombre)}</b><span class="sub">${esc(e.marca)} ${esc(e.modelo)} · ${dias < 0 ? 'atrasado ' + (-dias) + ' días' : 'en ' + dias + ' días'} (${fdate(prox)})</span></div><span>›</span></div>`).join('') : ''}
-  <p class="sub">Próximamente: agenda, cobros y caja, garantías.</p>`;
+    `<div class="card item" data-a="abrirCliente" data-id="${c.id}"><div><b>${esc(c.nombre)}</b><span class="sub">${esc(e.marca)} ${esc(e.modelo)} · ${dias < 0 ? 'atrasado ' + (-dias) + ' días' : 'en ' + dias + ' días'} (${fdate(prox)})</span></div><span>›</span></div>`).join('') : ''}`;
 }
 
 /* ---------- CLIENTES ---------- */
@@ -155,8 +161,12 @@ function vCliente() {
     ${e.fecha ? `<button class="btn sm ghost" data-a="mantHecho" data-id="${c.id}" data-eq="${e.id}">Mantenimiento hecho hoy</button>` : ''}</div></div>`;
   }).join('') || '<div class="empty">Sin equipos cargados.</div>'}
   <button class="btn ghost" data-a="nuevoEquipo" data-id="${c.id}">+ Agregar equipo</button>
+  <h2>Trabajos</h2>
+  ${db.trabajos.filter(t => t.clienteId === c.id).sort((a, b) => b.fecha.localeCompare(a.fecha)).map(filaTrabajo).join('') || '<div class="empty">Sin trabajos.</div>'}
+  <button class="btn ghost" data-a="nuevoTrabajo" data-id="${c.id}">+ Agendar trabajo</button>
   <h2>Presupuestos</h2>
   ${pres.map(filaPres).join('') || '<div class="empty">Todavía no hay presupuestos.</div>'}
+  <div class="sub" style="margin:6px 0">Pagos recibidos: <b>${money(db.cobros.filter(x => x.clienteId === c.id).reduce((a, x) => a + num(x.monto), 0))}</b></div>
   <div class="row"><button class="btn" data-a="nuevoPres" data-id="${c.id}">+ Presupuesto para ${esc(c.nombre.split(' ')[0])}</button></div>
   <div class="row"><button class="btn bad sm" data-a="delCliente" data-id="${c.id}">Eliminar cliente</button></div>`;
 }
@@ -207,7 +217,8 @@ function vEditor() {
   <div class="sub" style="text-align:right">Ganancia estimada: <span id="gan">${money(g)}</span> (solo para vos, no aparece en el PDF)</div>
   <label>Condiciones y notas</label><textarea data-d="notas">${esc(p.notas)}</textarea>
   <div class="row"><button class="btn ok" data-a="guardarPres">💾 Guardar</button><button class="btn" data-a="wspPres">📲 Enviar por WhatsApp</button></div>
-  <div class="row"><button class="btn ghost" data-a="pdfPres">📄 PDF / Imprimir</button>${p.nuevo ? '' : '<button class="btn bad" data-a="delPres">Eliminar</button>'}</div>`;
+  <div class="row"><button class="btn ghost" data-a="pdfPres">📄 PDF / Imprimir</button>${p.nuevo ? '' : '<button class="btn bad" data-a="delPres">Eliminar</button>'}</div>
+  ${!p.nuevo && p.estado === 'aceptado' ? `<div class="card"><b>Presupuesto aceptado</b><div class="sub">Pagado ${money(pagado(p))} · Saldo ${money(saldo(p))}</div><div class="row"><button class="btn ghost" data-a="cobrarPres" data-id="${p.id}">💵 Registrar cobro</button><button class="btn ghost" data-a="trabajoDePres" data-id="${p.id}">📅 Agendar trabajo</button></div></div>` : ''}`;
 }
 function refreshTotals() {
   $('#tot').textContent = money(total(draft)); $('#gan').textContent = money(total(draft) - costoTotal(draft));
@@ -273,12 +284,14 @@ function vAjustes() {
   const k = db.config;
   return `<h1>Ajustes</h1>
   <form id="cfg" class="card">
-    ${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}
+    ${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}${fld('Alias / CBU para transferencias', 'alias', k.alias)}
     ${fld('Validez por defecto de presupuestos (días)', 'validez', k.validez, 'number')}${fld('Mantenimiento cada (meses)', 'mantMeses', k.mantMeses, 'number')}
     ${fld('Condiciones por defecto', 'condiciones', k.condiciones, 'textarea')}
     <label>Logo</label>${k.logo ? `<img src="${k.logo}" style="max-height:60px;display:block;margin-bottom:6px" alt="">` : ''}<input type="file" id="logo" accept="image/*">
     <div class="row"><button class="btn">Guardar ajustes</button></div>
   </form>
+  <h2>Sincronización</h2>
+  ${syncCard()}
   <h2>Backup</h2>
   <div class="card"><p class="sub">Tus datos están guardados en este celular. Descargá un backup seguido, sobre todo antes de cambiar de teléfono o borrar datos del navegador.</p>
   <div class="row"><button class="btn" data-a="backup">⬇️ Descargar backup</button><label class="btn ghost" style="margin:0">⬆️ Restaurar<input type="file" id="restore" accept=".json" hidden></label></div></div>`;
@@ -297,7 +310,7 @@ document.addEventListener('click', e => {
     abrirCliente: () => go('cliente', id),
     editCliente: () => { const c = cliente(id); modal('Editar cliente', formCliente(c), f => { Object.assign(c, f); save(); render(); }); },
     delCliente: () => {
-      if (db.presupuestos.some(p => p.clienteId === id)) return toast('Tiene presupuestos: borralos primero');
+      if (db.presupuestos.some(p => p.clienteId === id) || db.trabajos.some(t => t.clienteId === id) || db.cobros.some(x => x.clienteId === id)) return toast('Tiene presupuestos, trabajos o cobros: borralos primero');
       if (confirm('¿Eliminar este cliente?')) { db.clientes = db.clientes.filter(c => c.id !== id); save(); go('clientes'); }
     },
     nuevoEquipo: () => { const c = cliente(id); modal('Nuevo equipo', formEquipo(), f => { (c.equipos = c.equipos || []).push({ id: uid(), ...f }); save(); render(); }); },
@@ -362,7 +375,7 @@ document.addEventListener('click', e => {
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }
   };
-  if (A[a]) A[a]();
+  if (A[a]) A[a](); else if (B[a]) B[a](el, id);
 });
 
 // campos del presupuesto en edición
@@ -399,7 +412,7 @@ document.addEventListener('change', e => {
         const d = JSON.parse(r.result);
         if (!Array.isArray(d.clientes) || !Array.isArray(d.presupuestos)) throw 0;
         if (!confirm('Esto reemplaza todos los datos actuales. ¿Seguir?')) return;
-        db = { ...structuredClone(DEF), ...d, config: { ...DEF.config, ...(d.config || {}) } }; save(); go('inicio'); toast('Backup restaurado ✔');
+        db = normalize(d); save(); go('inicio'); toast('Backup restaurado ✔');
       } catch (_) { toast('Archivo de backup inválido'); }
     };
     r.readAsText(t.files[0]);
@@ -413,5 +426,3 @@ document.addEventListener('submit', e => {
   save(); toast('Ajustes guardados ✔'); render();
 });
 
-render();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
