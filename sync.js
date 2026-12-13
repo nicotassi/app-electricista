@@ -2,9 +2,9 @@
 /* Guardado en el celular (IndexedDB) + sincronización con Supabase cuando hay señal. */
 const SB_URL = 'https://qsijvmbhblestmrjhznw.supabase.co';
 const SB_KEY = 'sb_publishable_3Iyro2OVmwFbLeYkqvlnNA_6a5-v4Po';
-let meta = { key: '', seq: 0, shadow: {}, pending: {}, last: 0 };
+let meta = { token: '', email: '', seq: 0, shadow: {}, pending: {}, last: 0 };
 let syncState = 'off'; // off | ok | sync | err
-const SYNC_ON = false; // la sincronización está apagada mientras seguimos mejorando la app
+const SYNC_ON = true;
 
 /* ---------- IndexedDB ---------- */
 const idb = (() => {
@@ -71,17 +71,18 @@ function applyRemote(recs) {
 /* ---------- sincronizar ---------- */
 let syncing = false, syncT = null;
 function schedSync(ms = 1500) { if (!SYNC_ON) return; clearTimeout(syncT); syncT = setTimeout(sync, ms); }
-async function rpc(changes) {
-  const r = await fetch(SB_URL + '/rest/v1/rpc/brian_sync', {
-    method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_key: meta.key, p_changes: changes, p_since: meta.seq })
+async function callRpc(fn, body) {
+  const r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, {
+    method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
+  let j = null; try { j = await r.json(); } catch (_) { /* sin cuerpo */ }
+  if (!r.ok) { const e = new Error((j && j.message) || 'HTTP ' + r.status); e.code = (j && j.message) || ''; throw e; }
+  return j;
 }
+const rpc = changes => callRpc('brian_sync_u', { p_token: meta.token, p_changes: changes, p_since: meta.seq });
 async function sync(manual) {
   if (!SYNC_ON) return;
-  if (!meta.key) { syncState = 'off'; return; }
+  if (!meta.token) { syncState = 'off'; return; }
   if (syncing) return;
   if (!navigator.onLine) { syncState = 'err'; if (manual) toast('Sin señal: se sincroniza solo cuando vuelva'); updateBadge(); return; }
   syncing = true; syncState = 'sync'; updateBadge();
@@ -103,7 +104,8 @@ async function sync(manual) {
     meta.last = Date.now(); syncState = 'ok';
     if (manual) toast('Sincronizado ✔');
   } catch (e) {
-    syncState = 'err'; if (manual) toast('No se pudo sincronizar. Reintento solo.');
+    if (e.code === 'sesion_invalida') { meta.token = ''; syncState = 'off'; flush(); setTimeout(() => go('auth'), 0); toast('Tu sesión venció. Ingresá de nuevo.'); }
+    else { syncState = 'err'; if (manual) toast('No se pudo sincronizar. Reintento solo.'); }
   } finally { syncing = false; }
   flush();
   if (changed && !document.querySelector('.modal') && !['editor'].includes(view)) render(); else updateBadge();
@@ -114,7 +116,7 @@ function ago(t) {
   return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`;
 }
 function badgeHtml() {
-  if (!meta.key) return '☁️ Sin sincronizar (activala en Más → Ajustes)';
+  if (!meta.token) return '☁️ Sin cuenta';
   const n = pendingCount();
   if (syncState === 'sync') return '🔄 Sincronizando…';
   if (syncState === 'err' || !navigator.onLine) return `📴 Sin conexión · ${n} cambio${n === 1 ? '' : 's'} por subir`;
@@ -123,17 +125,75 @@ function badgeHtml() {
 function syncBadge() { return SYNC_ON ? `<div class="sub syncb" id="syncb" data-a="syncAhora">${badgeHtml()}</div>` : ''; }
 function updateBadge() { const el = document.getElementById('syncb'); if (el) el.innerHTML = badgeHtml(); }
 function syncCard() {
-  if (!SYNC_ON) return `<div class="card"><b>Sincronización: próximamente</b><p class="sub">Por ahora tus datos se guardan en este celular y funciona sin señal. Hacé un backup seguido.</p></div>`;
-  if (!meta.key) return `<div class="card"><p class="sub">Con la sincronización tus datos quedan guardados en la nube y podés usar la app en otro celular. Sin señal sigue funcionando y sube todo cuando vuelve.</p>
-    <div class="row"><button class="btn" data-a="syncActivar">☁️ Activar sincronización</button><button class="btn ghost" data-a="syncClave">Ya tengo una clave</button></div></div>`;
-  return `<div class="card"><p>${badgeHtml()}</p>
-    <div class="row"><button class="btn" data-a="syncAhora">Sincronizar ahora</button><button class="btn ghost" data-a="syncVer">Ver mi clave</button></div>
-    <div class="row"><button class="btn bad sm" data-a="syncOff">Desactivar en este celu</button></div></div>`;
+  return `<div class="card"><div class="sub">Cuenta</div><b style="font-size:1.1rem;word-break:break-all">${esc(meta.email || '')}</b><p>${badgeHtml()}</p>
+    <div class="row"><button class="btn" data-a="syncAhora">Sincronizar ahora</button><button class="btn ghost" data-a="salir">Cerrar sesión</button></div>
+    <p class="sub">Tus datos se guardan primero en este celular y se suben solos cuando hay internet.</p></div>`;
 }
-function genKey() {
-  const a = new Uint8Array(24); crypto.getRandomValues(a);
-  return Array.from(a, x => x.toString(16).padStart(2, '0')).join('');
+
+/* ---------- ingreso / cuenta ---------- */
+let authMode = 'login', authErr = '', authBusy = false, authEmail = '';
+const AUTH_MSG = {
+  email_invalido: 'Ese email no parece válido.', clave_corta: 'La contraseña debe tener al menos 8 caracteres.',
+  email_en_uso: 'Ya existe una cuenta con ese email. Probá ingresar.', credenciales: 'Email o contraseña incorrectos.',
+  demasiados_intentos: 'Demasiados intentos. Esperá 15 minutos y probá de nuevo.'
+};
+EXTRA.auth = function vAuth() {
+  const reg = authMode === 'registro';
+  return `<div class="auth-wrap">
+    <div class="auth-logo"><svg viewBox="0 0 512 512"><path d="M290 70 150 290h92l-28 152 148-228h-96z" fill="#e8884f"/></svg></div>
+    <h1>${esc(db.config.negocio)}</h1><div class="sub">${esc(db.config.sub)}</div>
+    <div class="seg"><button data-a="authModo" data-id="login" class="${!reg ? 'on' : ''}">Ingresar</button><button data-a="authModo" data-id="registro" class="${reg ? 'on' : ''}">Crear cuenta</button></div>
+    <form id="authf" autocomplete="on">
+      ${authErr ? `<div class="err">${esc(authErr)}</div>` : ''}
+      <label>Email</label><input name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" required value="${esc(authEmail)}">
+      <label>${reg ? 'Elegí una contraseña (mínimo 8 caracteres)' : 'Contraseña'}</label><input name="password" id="pw" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" minlength="${reg ? 8 : 1}" required>
+      ${reg ? `<label>Repetí la contraseña</label><input name="password2" id="pw2" type="password" autocomplete="new-password" required>` : ''}
+      <label class="showpw"><input type="checkbox" id="showpw"> Mostrar contraseña</label>
+      <div class="row"><button class="btn" ${authBusy ? 'disabled' : ''}>${authBusy ? 'Un momento…' : reg ? 'Crear cuenta' : 'Ingresar'}</button></div>
+    </form>
+    <p class="sub">Necesitás internet solo para crear la cuenta o ingresar. Después la app funciona sin señal y sincroniza sola.</p>
+    ${fsCard()}
+  </div>`;
+};
+async function authSubmit(form) {
+  const f = Object.fromEntries(new FormData(form)), reg = authMode === 'registro';
+  authEmail = (f.email || '').trim(); authErr = '';
+  if (reg && f.password !== f.password2) { authErr = 'Las contraseñas no coinciden.'; return render(); }
+  if (!navigator.onLine) { authErr = 'Sin internet. Conectate para crear la cuenta o ingresar.'; return render(); }
+  authBusy = true; render();
+  try {
+    const r = await callRpc(reg ? 'brian_register' : 'brian_login', { p_email: authEmail, p_password: f.password });
+    if (r.error) throw Object.assign(new Error(r.error), { code: r.error });
+    const email = r.email;
+    if (meta.email && meta.email !== email) { // otra cuenta: no mezclar datos
+      db = normalize(null); meta.shadow = {}; meta.pending = {}; meta.seq = 0; meta.last = 0;
+    } else if (meta.email !== email) { meta.seq = 0; } // datos locales previos a las cuentas: se suman a esta cuenta
+    meta.token = r.token; meta.email = email; authBusy = false; authErr = '';
+    collect(); await flush(); go('inicio'); toast(reg ? 'Cuenta creada ✔' : 'Bienvenido ✔'); sync(true);
+  } catch (e) {
+    authBusy = false;
+    authErr = AUTH_MSG[e.code] || (e instanceof TypeError ? 'No pude conectar. Revisá tu internet.' : 'No se pudo completar. Probá de nuevo.');
+    render();
+  }
 }
+document.addEventListener('submit', e => { if (e.target.id === 'authf') { e.preventDefault(); authSubmit(e.target); } });
+document.addEventListener('change', e => {
+  if (e.target.id === 'showpw') ['pw', 'pw2'].forEach(i => { const el = document.getElementById(i); if (el) el.type = e.target.checked ? 'text' : 'password'; });
+});
+async function salir() {
+  if (pendingCount() && navigator.onLine) await sync();
+  if (pendingCount() && !confirm(`Hay ${pendingCount()} cambios que todavía no se subieron y se perderían. ¿Cerrar sesión igual?`)) return;
+  if (!confirm('¿Cerrar sesión? Los datos de este celular se borran (quedan guardados en tu cuenta).')) return;
+  try { if (meta.token) await callRpc('brian_logout', { p_token: meta.token }); } catch (_) { /* sin conexión: la sesión vence sola */ }
+  db = normalize(null); meta = { token: '', email: '', seq: 0, shadow: {}, pending: {}, last: 0 };
+  try { localStorage.removeItem(KEY); } catch (_) { /* nada */ }
+  await flush(); authMode = 'login'; authErr = ''; go('auth');
+}
+Object.assign(B, {
+  authModo: (el, id) => { authMode = id; authErr = ''; render(); },
+  syncAhora: () => sync(true),
+  salir
+});
 
 /* ---------- inicio ---------- */
 async function boot() {
@@ -148,11 +208,12 @@ async function boot() {
     db = normalize(null); toast('No pude abrir los datos guardados');
   }
   collect(); flush();
+  if (!meta.token) { view = 'auth'; }
   render();
-  if (typeof handleHash === 'function') { handleHash(); addEventListener('hashchange', handleHash); }
-  if (SYNC_ON && meta.key) schedSync(500);
+  if (typeof handleHash === 'function') { if (meta.token) handleHash(); addEventListener('hashchange', () => { if (meta.token) handleHash(); }); }
+  if (meta.token) schedSync(500);
   if (SYNC_ON) {
-    setInterval(() => { if (meta.key) sync(); else updateBadge(); }, 60000);
+    setInterval(() => { if (meta.token) sync(); else updateBadge(); }, 60000);
     addEventListener('online', () => schedSync(500));
     addEventListener('offline', updateBadge);
   }

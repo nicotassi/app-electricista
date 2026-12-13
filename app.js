@@ -67,9 +67,11 @@ function modal(title, body, onSubmit, okText = 'Guardar') {
 
 /* ---------- navegación ---------- */
 let view = 'inicio', param = null, draft = null, filtro = 'todos', busca = '';
-function go(v, p) { view = v; param = p || null; busca = ''; render(); window.scrollTo(0, 0); }
+function go(v, p) {
+  if (!meta.token && v !== 'auth') v = 'auth'; view = v; param = p || null; busca = ''; render(); window.scrollTo(0, 0); }
 function render() {
   const fn = { inicio: vInicio, clientes: vClientes, cliente: vCliente, presupuestos: vPresupuestos, editor: vEditor, precios: vPrecios, ajustes: vAjustes, agenda: vAgenda, trabajo: vTrabajo, mas: vMas }[view] || EXTRA[view] || vInicio;
+  document.body.classList.toggle('auth', view === 'auth');
   $('#app').innerHTML = fn();
   const nav = { cliente: 'clientes', editor: 'presupuestos', trabajo: 'agenda', precios: 'mas', ajustes: 'mas' }[view] || (EXTRA[view] ? 'mas' : view);
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.go === nav));
@@ -293,13 +295,22 @@ function vAjustes() {
     <label>Logo</label>${k.logo ? `<img src="${k.logo}" style="max-height:60px;display:block;margin-bottom:6px" alt="">` : ''}<input type="file" id="logo" accept="image/*">
     <div class="row"><button class="btn">Guardar ajustes</button></div>
   </form>
-  <h2>Sincronización</h2>
+  <h2>Letra</h2>
+  ${fsCard()}
+  <h2>Cuenta</h2>
   ${syncCard()}
   <h2>Backup</h2>
   <div class="card"><p class="sub">Tus datos están guardados en este celular. Descargá un backup seguido, sobre todo antes de cambiar de teléfono o borrar datos del navegador.</p>
   <div class="row"><button class="btn" data-a="backup">⬇️ Descargar backup</button><label class="btn ghost" style="margin:0">⬆️ Restaurar<input type="file" id="restore" accept=".json" hidden></label></div></div>`;
 }
 
+/* ---------- tamaño de letra ---------- */
+const FS = [['Normal', 1], ['Grande', 1.15], ['Muy grande', 1.3], ['Enorme', 1.45]];
+function fsActual() { const f = parseFloat(localStorage.getItem('brian_fs')); return f >= 1 && f <= 1.6 ? f : 1; }
+function fsCard() {
+  const cur = fsActual();
+  return `<div class="card"><div class="sub">Tamaño de letra</div><div class="fs-row">${FS.map(([n, v], i) => `<button class="${v === cur ? 'on' : ''}" data-a="fs" data-id="${v}" style="font-size:${(0.9 + i * 0.18).toFixed(2)}rem">A</button>`).join('')}</div><div class="sub">${esc(FS.find(x => x[1] === cur)?.[0] || 'Normal')}</div></div>`;
+}
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]');
@@ -378,6 +389,7 @@ document.addEventListener('click', e => {
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }
   };
+  if (a === 'fs') { try { localStorage.setItem('brian_fs', id); } catch (_) { /* nada */ } document.documentElement.style.setProperty('--fs', id); return render(); }
   if (A[a]) A[a](); else if (B[a]) B[a](el, id);
 });
 

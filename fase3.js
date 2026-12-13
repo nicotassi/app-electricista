@@ -177,8 +177,8 @@ function vMas() {
   ${it('calc', '🧮 Calculadoras', 'Frigorías, consumo, cable y térmica')}
   ${it('biblioteca', '📚 Biblioteca técnica', 'Códigos de error y manuales')}
   ${it('precios', '💲 Precios y materiales', 'Tu lista de precios y actualización por %')}
-  ${it('ajustes', '⚙️ Ajustes', 'Datos del negocio, logo y backup')}
-  `;
+  ${it('ajustes', '⚙️ Ajustes', 'Cuenta, tamaño de letra, logo y backup')}
+  ${fsCard()}${syncBadge()}`;
 }
 
 /* ---------- acciones ---------- */

@@ -125,21 +125,6 @@ function abrirFirma(t) {
 
 /* ---------- acciones ---------- */
 const B = {
-  syncAhora: () => { if (!meta.key) return go('ajustes'); sync(true); },
-  syncActivar: () => {
-    meta.key = genKey(); meta.seq = 0; flush(); sync(true);
-    const m = sheet(`<h3>Tu clave de sincronización</h3><p class="sub">Guardala bien (copiala y mandátela por WhatsApp a vos mismo). La necesitás para usar la app en otro celular o si perdés este. Quien tenga la clave puede ver tus datos.</p>
-      <input readonly id="kv" value="${meta.key}" onclick="this.select()"><div class="row"><button class="btn" id="kcp">Copiar clave</button></div>`);
-    m.querySelector('#kcp').onclick = () => { const v = m.querySelector('#kv'); v.select(); (navigator.clipboard ? navigator.clipboard.writeText(v.value) : Promise.reject()).then(() => toast('Copiada ✔'), () => { document.execCommand && document.execCommand('copy'); toast('Copiada'); }); };
-    render();
-  },
-  syncClave: () => modal('Usar clave existente', fld('Pegá la clave', 'k', '', 'text', 'required autocapitalize="off" autocomplete="off"'), f => {
-    const k = f.k.trim();
-    if (k.length < 32) { toast('Esa clave no es válida'); return false; }
-    meta.key = k; meta.seq = 0; flush(); render(); sync(true);
-  }, 'Conectar'),
-  syncVer: () => sheet(`<h3>Tu clave</h3><input readonly value="${esc(meta.key)}" onclick="this.select()"><p class="sub">Para usar la app en otro celular: Ajustes → Sincronización → «Ya tengo una clave».</p>`),
-  syncOff: () => { if (confirm('¿Desactivar la sincronización en este celular? Tus datos se mantienen acá y en la nube.')) { meta.key = ''; syncState = 'off'; flush(); render(); } },
   nuevoTrabajo: (el, id) => openTrabajo({ clienteId: id || '' }),
   trabajoDePres: (el, id) => {
     const p = db.presupuestos.find(x => x.id === id), it = p.items[0];
