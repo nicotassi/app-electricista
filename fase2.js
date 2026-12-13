@@ -1,17 +1,13 @@
 'use strict';
-/* Fase 2: agenda, trabajos en obra, cobros y caja, sincronización (acciones). */
+/* Fase 2: agenda y trabajos en obra (checklists, fotos, firma). */
 const TIPOS_T = ['Instalación', 'Visita técnica', 'Reparación', 'Mantenimiento'];
 const CHK_HERR = ['Taladro percutor y mechas', 'Amoladora', 'Abocardador y dobladora de caño', 'Bomba de vacío', 'Manómetros / manifold', 'Balanza de gas', 'Nivel y metro', 'Pinza amperométrica / tester', 'Escalera', 'Soportes, tacos y tornillos', 'Caño de cobre, aislación y cinta', 'Cable, térmica y accesorios', 'Desagüe y canaleta'];
 const CHK_INST = ['Ubicación de unidades definida con el cliente', 'Perforación y paso de cañerías', 'Soportes firmes y nivelados', 'Abocardado y ajuste de uniones', 'Prueba de hermeticidad', 'Vacío realizado', 'Gas liberado', 'Conexión eléctrica y protección', 'Desagüe con pendiente probado', 'Prueba de funcionamiento (frío/calor, ruidos, corriente)', 'Explicación de uso al cliente', 'Zona limpia'];
 const CHK_OTRO = ['Diagnóstico realizado', 'Trabajo realizado', 'Prueba de funcionamiento', 'Zona limpia y cliente informado'];
 const mkChk = a => a.map(t => ({ t, ok: false }));
-const MET = ['Efectivo', 'Transferencia', 'Mercado Pago', 'Otro'];
-const CONC = ['Seña', 'Saldo', 'Cuota', 'Pago'];
-const GCAT = ['Combustible', 'Materiales', 'Ayudante', 'Herramientas', 'Otros'];
 const first = c => (c ? c.nombre.split(' ')[0] : '');
 const tcls = e => ({ pendiente: 'enviado', 'en curso': 'vencido', terminado: 'aceptado', cancelado: 'rechazado' }[e] || '');
 const fLarga = f => new Date(f + 'T12:00:00').toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
-const sumM = l => l.reduce((a, x) => a + num(x.monto), 0);
 const opt = (arr, sel) => arr.map(o => `<option ${o === sel ? 'selected' : ''}>${o}</option>`).join('');
 const closeModals = () => document.querySelectorAll('.modal').forEach(m => m.remove());
 function sheet(html) {
@@ -72,7 +68,6 @@ function vTrabajo() {
   const fotos = sec => db.fotos.filter(f => f.trabajoId === id && f.sec === sec);
   const dir = t.dir || (c && c.dir) || '';
   const hora = t.hora ? ` a las ${t.hora} hs` : '';
-  const cobs = db.cobros.filter(x => x.trabajoId === id || (t.presId && x.presId === t.presId));
   const chk = (key, title) => `<h2>${title}</h2><div class="card">${t[key].map((x, i) => `<div class="chk"><label><input type="checkbox" data-a="chk" data-id="${id}" data-l="${key}" data-i="${i}" ${x.ok ? 'checked' : ''}>${esc(x.t)}</label><button data-a="chkDel" data-id="${id}" data-l="${key}" data-i="${i}" aria-label="Quitar">✕</button></div>`).join('')}
     <div class="row"><button class="btn ghost sm" data-a="chkAdd" data-id="${id}" data-l="${key}">+ Agregar ítem</button></div></div>`;
   const galeria = (sec, title) => `<h2>${title}</h2><div class="fotos">${fotos(sec).map(f => `<img src="${f.src}" alt="" data-a="verFoto" data-id="${f.id}">`).join('')}</div>
@@ -96,9 +91,6 @@ function vTrabajo() {
   <h2>✍️ Conformidad del cliente</h2>
   <div class="card">${t.firma ? `<img src="${t.firma}" alt="Firma" style="max-width:100%;background:#fff;border-radius:8px"><div class="sub">Firmado el ${fdate(t.firmaFecha)}</div><div class="row"><button class="btn ghost sm" data-a="borrarFirma" data-id="${id}">Borrar firma</button></div>` : `<div class="sub">Sin firma todavía.</div><div class="row"><button class="btn" data-a="firma" data-id="${id}">Pedir firma</button></div>`}</div>
   ${t.tipo === 'Instalación' ? `<div class="row"><button class="btn ghost" data-a="equipoInst" data-id="${id}">➕ Registrar equipo instalado en el cliente</button></div>` : ''}
-  <h2>💵 Cobros</h2>
-  ${cobs.map(x => `<div class="card item" data-a="abrirMov" data-k="c" data-id="${x.id}"><div><b>${esc(x.concepto)} · ${fdate(x.fecha)}</b><span class="sub">${esc(x.metodo)}</span></div><b class="pos">${money(x.monto)}</b></div>`).join('') || '<div class="sub">Sin cobros registrados.</div>'}
-  <div class="row"><button class="btn ghost" data-a="cobroTrabajo" data-id="${id}">+ Registrar cobro</button></div>
   <div class="row"><button class="btn bad sm" data-a="delTrabajo" data-id="${id}">Eliminar trabajo</button></div>`;
 }
 function comprimir(file, max = 800, q = 0.6) {
@@ -129,77 +121,6 @@ function abrirFirma(t) {
     if (!dirty) return toast('Falta la firma');
     t.firma = cv.toDataURL('image/png'); t.firmaFecha = today(); save(); m.remove(); render(); toast('Firma guardada ✔');
   };
-}
-
-/* ---------- CAJA ---------- */
-let cajaMes = today().slice(0, 7);
-function vCaja() {
-  const cob = db.cobros.filter(c => c.fecha.slice(0, 7) === cajaMes), gas = db.gastos.filter(g => g.fecha.slice(0, 7) === cajaMes);
-  const ing = sumM(cob), egr = sumM(gas), gan = ing - egr;
-  const mov = [...cob.map(x => ({ ...x, k: 'c' })), ...gas.map(x => ({ ...x, k: 'g' }))].sort((a, b) => b.fecha.localeCompare(a.fecha));
-  const deudas = porCobrar().sort((a, b) => a.fecha.localeCompare(b.fecha));
-  const porCat = GCAT.map(k => [k, sumM(gas.filter(g => g.categoria === k))]).filter(x => x[1] > 0);
-  return `<h1>Cobros y caja</h1>
-  <div class="row" style="align-items:center"><button class="btn ghost sm" data-a="mesAnt" style="flex:none">‹</button><b style="text-align:center;text-transform:capitalize">${esc(new Date(cajaMes + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }))}</b><button class="btn ghost sm" data-a="mesSig" style="flex:none">›</button></div>
-  <div class="grid">
-    <div class="stat"><small>Cobrado</small><strong class="pos">${money(ing)}</strong></div>
-    <div class="stat"><small>Gastos</small><strong class="neg">${money(egr)}</strong></div>
-  </div>
-  <div class="stat" style="margin-top:10px"><small>Ganancia real del mes</small><strong class="${gan >= 0 ? 'pos' : 'neg'}">${money(gan)}</strong>${porCat.length ? `<small>${porCat.map(x => x[0] + ' ' + money(x[1])).join(' · ')}</small>` : ''}</div>
-  <div class="row"><button class="btn" data-a="nuevoCobro">+ Cobro</button><button class="btn ghost" data-a="nuevoGasto">+ Gasto</button></div>
-  <h2>Por cobrar · ${money(deudas.reduce((a, p) => a + saldo(p), 0))}</h2>
-  ${deudas.map(p => { const c = cliente(p.clienteId); return `<div class="card"><div class="item" style="cursor:default"><div><b>#${p.num} · ${esc(c ? c.nombre : '')}</b><span class="sub">Total ${money(total(p))} · pagado ${money(pagado(p))}</span></div><b class="neg">${money(saldo(p))}</b></div>
-    <div class="row"><button class="btn sm" data-a="cobrarPres" data-id="${p.id}">Cobrar</button><button class="btn ghost sm" data-a="recordarDeuda" data-id="${p.id}">Recordar por WhatsApp</button></div></div>`; }).join('') || '<div class="empty">No hay deudas pendientes 🎉</div>'}
-  <h2>Movimientos</h2>
-  ${mov.map(x => x.k === 'c' ? `<div class="card item" data-a="abrirMov" data-k="c" data-id="${x.id}"><div><b>💵 ${esc((cliente(x.clienteId) || {}).nombre || '')}</b><span class="sub">${esc(x.concepto)} · ${esc(x.metodo)} · ${fdate(x.fecha)}</span></div><b class="pos">+${money(x.monto)}</b></div>`
-    : `<div class="card item" data-a="abrirMov" data-k="g" data-id="${x.id}"><div><b>🧾 ${esc(x.categoria)}</b><span class="sub">${esc(x.nota || '')} ${fdate(x.fecha)}</span></div><b class="neg">−${money(x.monto)}</b></div>`).join('') || '<div class="empty">Sin movimientos este mes.</div>'}`;
-}
-function formCobro(x = {}) {
-  const ps = porCobrar(); if (x.presId && !ps.find(p => p.id === x.presId)) { const p = db.presupuestos.find(y => y.id === x.presId); if (p) ps.push(p); }
-  return `<label>Presupuesto aceptado (opcional)</label><select name="presId" id="cpres"><option value="">— ninguno —</option>${ps.map(p => `<option value="${p.id}" data-s="${saldo(p)}" data-c="${p.clienteId}" ${p.id === x.presId ? 'selected' : ''}>#${p.num} · ${esc((cliente(p.clienteId) || {}).nombre || '')} · saldo ${money(saldo(p))}</option>`).join('')}</select>` +
-    selCliente(x.clienteId, 'clienteId', false) + `<label>Concepto</label><select name="concepto">${opt(CONC, x.concepto)}</select>` +
-    fld('Monto', 'monto', x.monto ?? '', 'text', 'inputmode="decimal" required id="cmonto"') +
-    `<label>Método</label><select name="metodo">${opt(MET, x.metodo)}</select>` + fld('Fecha', 'fecha', x.fecha || today(), 'date', 'required') + fld('Nota', 'nota', x.nota);
-}
-function openCobro(pref = {}, ex = null) {
-  const x = ex || pref;
-  modal(ex ? 'Editar cobro' : 'Registrar cobro', formCobro(x) + (ex ? `<label><input type="checkbox" name="borrar" style="width:auto"> Eliminar este cobro</label>` : ''), f => {
-    if (f.borrar) { db.cobros = db.cobros.filter(c => c.id !== ex.id); save(); render(); return; }
-    const p = f.presId ? db.presupuestos.find(y => y.id === f.presId) : null;
-    const clienteId = p ? p.clienteId : f.clienteId;
-    if (!clienteId) { toast('Elegí un cliente o un presupuesto'); return false; }
-    if (num(f.monto) <= 0) { toast('Poné el monto'); return false; }
-    const rec = { clienteId, presId: p ? p.id : '', trabajoId: (ex && ex.trabajoId) || pref.trabajoId || '', concepto: f.concepto, monto: num(f.monto), metodo: f.metodo, fecha: f.fecha, nota: f.nota };
-    let c;
-    if (ex) { Object.assign(ex, rec); c = ex; } else { c = { id: uid(), num: db.cobros.reduce((a, y) => Math.max(a, y.num || 0), 0) + 1, ...rec }; db.cobros.push(c); }
-    save(); render(); setTimeout(() => showCobro(c.id), 50);
-  });
-  const sel = document.getElementById('cpres'), mo = document.getElementById('cmonto');
-  if (sel) sel.onchange = () => { const o = sel.selectedOptions[0]; if (o && o.dataset.s) { mo.value = Math.round(o.dataset.s * 100) / 100; const cs = document.querySelector('.modal select[name=clienteId]'); if (cs) cs.value = o.dataset.c; } };
-}
-function textoRecibo(c) {
-  const cl = cliente(c.clienteId), p = db.presupuestos.find(x => x.id === c.presId), k = db.config;
-  return `*Recibo N° ${c.num || ''}* · ${k.negocio}\nFecha: ${fdate(c.fecha)}\nRecibí de ${cl ? cl.nombre : ''} la suma de *${money(c.monto)}* en concepto de ${c.concepto.toLowerCase()}${p ? ' (presupuesto N° ' + p.num + ')' : ''}.\nForma de pago: ${c.metodo}.` +
-    (p ? `\n\nTotal del trabajo: ${money(total(p))}\nPagado hasta hoy: ${money(pagado(p))}\nSaldo: ${money(Math.max(0, saldo(p)))}` : '') + `\n\n¡Muchas gracias! 🙌`;
-}
-function showCobro(id) {
-  const c = db.cobros.find(x => x.id === id); if (!c) return;
-  const cl = cliente(c.clienteId);
-  sheet(`<h3>Cobro registrado</h3><div class="card"><b>${money(c.monto)}</b> · ${esc(c.concepto)}<div class="sub">${esc(cl ? cl.nombre : '')} · ${esc(c.metodo)} · ${fdate(c.fecha)}</div></div>
-    <div class="row"><a class="btn ok" target="_blank" rel="noopener" href="${wa(cl, textoRecibo(c))}">📲 Enviar recibo</a><button class="btn ghost" data-a="editCobro" data-id="${c.id}">Editar</button></div>`);
-}
-function formGasto(x = {}) {
-  return fld('Fecha', 'fecha', x.fecha || today(), 'date', 'required') + `<label>Categoría</label><select name="categoria">${opt(GCAT, x.categoria)}</select>` +
-    fld('Monto', 'monto', x.monto ?? '', 'text', 'inputmode="decimal" required') + fld('Nota (opcional)', 'nota', x.nota);
-}
-function openGasto(ex = null) {
-  modal(ex ? 'Editar gasto' : 'Nuevo gasto', formGasto(ex || {}) + (ex ? `<label><input type="checkbox" name="borrar" style="width:auto"> Eliminar este gasto</label>` : ''), f => {
-    if (f.borrar) { db.gastos = db.gastos.filter(g => g.id !== ex.id); save(); render(); return; }
-    if (num(f.monto) <= 0) { toast('Poné el monto'); return false; }
-    const rec = { fecha: f.fecha, categoria: f.categoria, monto: num(f.monto), nota: f.nota };
-    if (ex) Object.assign(ex, rec); else db.gastos.push({ id: uid(), ...rec });
-    save(); render();
-  });
 }
 
 /* ---------- acciones ---------- */
@@ -276,18 +197,6 @@ const B = {
   equipoInst: (el, id) => {
     const t = db.trabajos.find(x => x.id === id), c = cliente(t.clienteId); if (!c) return;
     modal('Equipo instalado', formEquipo({ fecha: t.fecha }), f => { (c.equipos = c.equipos || []).push({ id: uid(), ...f }); save(); toast('Equipo agregado a ' + c.nombre); });
-  },
-  cobrarPres: (el, id) => { const p = db.presupuestos.find(x => x.id === id); openCobro({ presId: id, clienteId: p.clienteId, monto: Math.max(0, Math.round(saldo(p) * 100) / 100), concepto: pagado(p) > 0 ? 'Saldo' : 'Seña' }); },
-  cobroTrabajo: (el, id) => { const t = db.trabajos.find(x => x.id === id); openCobro({ clienteId: t.clienteId, presId: t.presId || '', trabajoId: id }); },
-  nuevoCobro: () => { if (!db.clientes.length) return toast('Primero cargá un cliente'); openCobro({}); },
-  editCobro: (el, id) => { closeModals(); openCobro({}, db.cobros.find(x => x.id === id)); },
-  nuevoGasto: () => openGasto(),
-  abrirMov: (el, id) => { if (el.dataset.k === 'c') showCobro(id); else openGasto(db.gastos.find(g => g.id === id)); },
-  mesAnt: () => { cajaMes = addMonths(cajaMes + '-01', -1).slice(0, 7); render(); },
-  mesSig: () => { cajaMes = addMonths(cajaMes + '-01', 1).slice(0, 7); render(); },
-  recordarDeuda: (el, id) => {
-    const p = db.presupuestos.find(x => x.id === id), c = cliente(p.clienteId), k = db.config;
-    window.open(wa(c, `Hola ${first(c)}! Te escribo para recordarte el saldo pendiente de *${money(saldo(p))}* del trabajo (presupuesto N° ${p.num}).${k.alias ? `\nPodés transferir a: ${k.alias}` : ''}\nCualquier duda avisame. ¡Gracias! 🙂`), '_blank');
   }
 };
 document.addEventListener('change', async e => {

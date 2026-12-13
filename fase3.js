@@ -144,43 +144,41 @@ function formBib(b = {}) {
 document.addEventListener('input', e => { if (e.target.id === 'bibq') { bibQ = e.target.value; $('#lista').innerHTML = listaBib(); } });
 
 /* ---------- números del negocio ---------- */
-function barras(filas, fmt = money) {
+function barras(filas, fmt = v => v) {
   const mx = Math.max(1, ...filas.map(f => f[1]));
-  return filas.map(([n, v, extra]) => `<div style="margin:8px 0"><div class="item" style="cursor:default"><span>${esc(n)}</span><b>${fmt(v)}</b></div><div style="background:var(--bd);border-radius:6px;height:10px"><div style="width:${Math.max(2, v / mx * 100)}%;height:10px;border-radius:6px;background:var(--pri)"></div></div>${extra ? `<div class="sub">${extra}</div>` : ''}</div>`).join('') || '<div class="empty">Sin datos todavía.</div>';
+  return filas.map(([n, v, extra]) => `<div style="margin:10px 0"><div class="item" style="cursor:default"><span>${esc(n)}</span><b>${fmt(v)}</b></div><div class="bar"><div style="width:${Math.max(3, v / mx * 100)}%"></div></div>${extra ? `<div class="sub">${extra}</div>` : ''}</div>`).join('') || '<div class="empty">Sin datos todavía.</div>';
 }
 EXTRA.numeros = function vNumeros() {
   const hoy = today(), meses = [];
   for (let i = 5; i >= 0; i--) meses.push(addMonths(hoy.slice(0, 7) + '-01', -i).slice(0, 7));
-  const mesFilas = meses.map(m => {
-    const ing = sumM(db.cobros.filter(c => c.fecha.slice(0, 7) === m)), gas = sumM(db.gastos.filter(g => g.fecha.slice(0, 7) === m));
-    return [new Date(m + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'short', year: '2-digit' }), ing, `Ganancia ${money(ing - gas)}`];
-  });
-  const tipoDe = c => { const t = db.trabajos.find(x => x.id === c.trabajoId) || db.trabajos.find(x => c.presId && x.presId === c.presId); return t ? t.tipo : 'Sin trabajo asociado'; };
-  const porTipo = {}; db.cobros.forEach(c => { const t = tipoDe(c); porTipo[t] = (porTipo[t] || 0) + num(c.monto); });
+  const hechos = db.trabajos.filter(t => t.estado === 'terminado');
+  const mesFilas = meses.map(m => [new Date(m + '-15T12:00:00').toLocaleDateString('es-AR', { month: 'short', year: '2-digit' }), hechos.filter(t => t.fecha.slice(0, 7) === m).length]);
+  const porTipo = {}; hechos.forEach(t => { porTipo[t.tipo] = (porTipo[t.tipo] || 0) + 1; });
   const pres = db.presupuestos.filter(p => p.estado !== 'borrador'), acept = pres.filter(p => p.estado === 'aceptado');
   const tasa = pres.length ? Math.round(acept.length / pres.length * 100) : 0;
-  const porOrigen = {}; db.clientes.forEach(c => { const o = c.origen || 'Sin dato'; const x = porOrigen[o] = porOrigen[o] || [0, 0]; x[0]++; x[1] += sumM(db.cobros.filter(y => y.clienteId === c.id)); });
-  const mejores = db.clientes.map(c => [c.nombre, sumM(db.cobros.filter(y => y.clienteId === c.id))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const porOrigen = {}; db.clientes.forEach(c => { const o = c.origen || 'Sin dato'; porOrigen[o] = (porOrigen[o] || 0) + 1; });
+  const mejores = db.clientes.map(c => [c.nombre, db.trabajos.filter(t => t.clienteId === c.id && t.estado === 'terminado').length]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const un = v => v + (v === 1 ? ' trabajo' : ' trabajos');
   return `<button class="back" data-go="mas">‹ Más</button><h1>Números del negocio</h1>
-  <h2>Ingresos por mes</h2><div class="card">${barras(mesFilas)}</div>
-  <h2>Presupuestos</h2><div class="card"><div class="grid"><div class="stat"><small>Aceptados</small><strong>${tasa}%</strong><small>${acept.length} de ${pres.length} enviados</small></div><div class="stat"><small>Monto aceptado</small><strong>${money(acept.reduce((a, p) => a + total(p), 0))}</strong><small>de ${money(pres.reduce((a, p) => a + total(p), 0))} presupuestado</small></div></div></div>
-  <h2>Ingresos por tipo de trabajo</h2><div class="card">${barras(Object.entries(porTipo).sort((a, b) => b[1] - a[1]))}</div>
-  <h2>De dónde llegan los clientes</h2><div class="card">${barras(Object.entries(porOrigen).sort((a, b) => b[1][0] - a[1][0]).map(([o, [n, m]]) => [o, n, `Cobrado: ${money(m)}`]), v => v + (v === 1 ? ' cliente' : ' clientes'))}</div>
-  <h2>Mejores clientes</h2><div class="card">${barras(mejores)}</div>`;
+  <h2>Trabajos terminados por mes</h2><div class="card">${barras(mesFilas, un)}</div>
+  <h2>Presupuestos</h2><div class="card"><div class="grid"><div class="stat"><small>Aceptados</small><strong>${tasa}%</strong></div><div class="stat"><small>Enviados</small><strong>${pres.length}</strong><small>${acept.length} aceptados</small></div></div></div>
+  <h2>Trabajos por tipo</h2><div class="card">${barras(Object.entries(porTipo).sort((a, b) => b[1] - a[1]), un)}</div>
+  <h2>De dónde llegan los clientes</h2><div class="card">${barras(Object.entries(porOrigen).sort((a, b) => b[1] - a[1]), v => v + (v === 1 ? ' cliente' : ' clientes'))}</div>
+  <h2>Clientes con más trabajos</h2><div class="card">${barras(mejores, un)}</div>`;
 };
 
 /* ---------- Más ---------- */
 function vMas() {
   const it = (go, t, s) => `<div class="card item" data-go="${go}"><div><b>${t}</b><span class="sub">${s}</span></div><span>›</span></div>`;
   return `<h1>Más</h1>
-  ${it('numeros', '📊 Números del negocio', 'Ingresos, presupuestos aceptados, mejores clientes')}
+  ${it('numeros', '📊 Números del negocio', 'Trabajos, presupuestos aceptados y de dónde llegan los clientes')}
   ${it('stock', '📦 Stock y compras', 'Materiales y lista de compras según trabajos aceptados')}
   ${it('mensajes', '📣 Mensajes a clientes', 'Mantenimiento, reseñas y promociones por WhatsApp')}
   ${it('calc', '🧮 Calculadoras', 'Frigorías, consumo, cable y térmica')}
   ${it('biblioteca', '📚 Biblioteca técnica', 'Códigos de error y manuales')}
-  ${it('precios', '💲 Precios y materiales', 'Lista de precios, costos y actualización por %')}
-  ${it('ajustes', '⚙️ Ajustes', 'Datos del negocio, logo, sincronización y backup')}
-  ${syncBadge()}`;
+  ${it('precios', '💲 Precios y materiales', 'Tu lista de precios y actualización por %')}
+  ${it('ajustes', '⚙️ Ajustes', 'Datos del negocio, logo y backup')}
+  `;
 }
 
 /* ---------- acciones ---------- */

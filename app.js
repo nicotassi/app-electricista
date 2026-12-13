@@ -34,12 +34,7 @@ const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isN
 const cliente = id => db.clientes.find(c => c.id === id);
 const total = p => p.items.reduce((a, i) => i.opc ? a : a + num(i.cant) * num(i.precio), 0);
 const pvp = x => num(x.usd) > 0 && num(db.config.dolar) > 0 ? Math.round(num(x.usd) * num(db.config.dolar)) : num(x.precio);
-const cst = x => num(x.costoUsd) > 0 && num(db.config.dolar) > 0 ? Math.round(num(x.costoUsd) * num(db.config.dolar)) : num(x.costo);
-const costoTotal = p => p.items.reduce((a, i) => i.opc ? a : a + num(i.cant) * num(i.costo), 0);
 const estadoReal = p => (p.estado === 'enviado' && today() > addDays(p.fecha, num(p.validez))) ? 'vencido' : p.estado;
-const pagado = p => db.cobros.filter(c => c.presId === p.id).reduce((a, c) => a + num(c.monto), 0);
-const saldo = p => total(p) - pagado(p);
-const porCobrar = () => db.presupuestos.filter(p => p.estado === 'aceptado' && saldo(p) > 0.5);
 const ESTADOS = ['borrador', 'enviado', 'aceptado', 'rechazado'];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 function toast(t) {
@@ -74,7 +69,7 @@ function modal(title, body, onSubmit, okText = 'Guardar') {
 let view = 'inicio', param = null, draft = null, filtro = 'todos', busca = '';
 function go(v, p) { view = v; param = p || null; busca = ''; render(); window.scrollTo(0, 0); }
 function render() {
-  const fn = { inicio: vInicio, clientes: vClientes, cliente: vCliente, presupuestos: vPresupuestos, editor: vEditor, precios: vPrecios, ajustes: vAjustes, agenda: vAgenda, trabajo: vTrabajo, caja: vCaja, mas: vMas }[view] || EXTRA[view] || vInicio;
+  const fn = { inicio: vInicio, clientes: vClientes, cliente: vCliente, presupuestos: vPresupuestos, editor: vEditor, precios: vPrecios, ajustes: vAjustes, agenda: vAgenda, trabajo: vTrabajo, mas: vMas }[view] || EXTRA[view] || vInicio;
   $('#app').innerHTML = fn();
   const nav = { cliente: 'clientes', editor: 'presupuestos', trabajo: 'agenda', precios: 'mas', ajustes: 'mas' }[view] || (EXTRA[view] ? 'mas' : view);
   document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.go === nav));
@@ -82,11 +77,9 @@ function render() {
 
 /* ---------- INICIO ---------- */
 function vInicio() {
-  const hoy = today(), mes = hoy.slice(0, 7);
-  const cobMes = db.cobros.filter(c => c.fecha.slice(0, 7) === mes).reduce((a, c) => a + num(c.monto), 0);
-  const deuda = porCobrar().reduce((a, p) => a + saldo(p), 0);
+  const hoy = today();
   const abiertos = db.presupuestos.filter(p => estadoReal(p) === 'enviado');
-  const trabHoy = db.trabajos.filter(t => t.fecha === hoy && t.estado !== 'cancelado').sort((a, b) => (a.hora || '').localeCompare(b.hora || ''));
+  const trabHoy = db.trabajos.filter(t => t.fecha === hoy && ['pendiente', 'en curso'].includes(t.estado)).sort((a, b) => (a.hora || '').localeCompare(b.hora || ''));
   const semana = db.trabajos.filter(t => t.fecha > hoy && t.fecha <= addDays(hoy, 7) && t.estado === 'pendiente').sort((a, b) => (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || '')));
   const seguir = db.presupuestos.filter(p => p.estado === 'enviado').map(p => ({ p, dias: diffDays(p.fechaEnvio || p.fecha, hoy) }))
     .filter(x => x.dias >= 3 || estadoReal(x.p) === 'vencido').sort((a, b) => b.dias - a.dias);
@@ -98,14 +91,20 @@ function vInicio() {
   }));
   mant.sort((a, b) => a.dias - b.dias);
   const vacio = !db.clientes.length && !db.presupuestos.length;
-  return `<h1>Hola, ${esc(db.config.negocio.split(' ')[0])} 👋</h1>${syncBadge()}
-  <div class="grid">
-    <div class="stat" data-go="caja"><small>Plata por cobrar</small><strong>${money(deuda)}</strong></div>
-    <div class="stat" data-go="caja"><small>Cobrado este mes</small><strong>${money(cobMes)}</strong></div>
-    <div class="stat" data-go="presupuestos"><small>Esperando respuesta</small><strong>${abiertos.length}</strong><small>${money(abiertos.reduce((a, p) => a + total(p), 0))}</small></div>
-    <div class="stat" data-go="agenda"><small>Trabajos de hoy</small><strong>${trabHoy.length}</strong><small>${semana.length} más esta semana</small></div>
+  const prox = trabHoy[0], pc = prox && cliente(prox.clienteId);
+  const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+  return `<div class="eyebrow">${esc(fecha)}</div>
+  <h1>Hola, ${esc(db.config.negocio.split(' ')[0])}</h1>
+  <div class="hero" data-go="agenda">
+    <div class="k">Trabajos de hoy</div><div class="bignum">${trabHoy.length}</div>
+    <div class="hsub">${prox ? `Próximo: ${prox.hora ? esc(prox.hora) + ' hs · ' : ''}${esc(pc ? pc.nombre : '')}` : 'No tenés trabajos agendados para hoy'}</div>
   </div>
-  <div class="row"><button class="btn" data-a="nuevoPres">+ Presupuesto</button><button class="btn ghost" data-a="nuevoCliente">+ Cliente</button><button class="btn ghost" data-a="nuevoTrabajo">+ Trabajo</button></div>
+  <div class="grid3">
+    <div class="stat" data-go="agenda"><strong>${semana.length}</strong><small>esta semana</small></div>
+    <div class="stat" data-go="presupuestos"><strong>${abiertos.length}</strong><small>presup. sin respuesta</small></div>
+    <div class="stat"><strong>${mant.length}</strong><small>mantenimientos</small></div>
+  </div>
+  <div class="row"><button class="btn" data-a="nuevoPres">+ Presupuesto</button><button class="btn ghost" data-a="nuevoTrabajo">+ Trabajo</button><button class="btn ghost" data-a="nuevoCliente">+ Cliente</button></div>
   ${vacio ? `<div class="empty">Empezá cargando tu primer cliente y armando un presupuesto.<br>Después cargá tu lista de precios en <b>Más → Precios</b> para presupuestar en segundos.</div>` : ''}
   ${trabHoy.length ? `<h2>Hoy</h2>` + trabHoy.map(filaTrabajo).join('') : ''}
   ${semana.length ? `<h2>Esta semana</h2>` + semana.map(filaTrabajo).join('') : ''}
@@ -170,7 +169,6 @@ function vCliente() {
   <button class="btn ghost" data-a="nuevoTrabajo" data-id="${c.id}">+ Agendar trabajo</button>
   <h2>Presupuestos</h2>
   ${pres.map(filaPres).join('') || '<div class="empty">Todavía no hay presupuestos.</div>'}
-  <div class="sub" style="margin:6px 0">Pagos recibidos: <b>${money(db.cobros.filter(x => x.clienteId === c.id).reduce((a, x) => a + num(x.monto), 0))}</b></div>
   <div class="row"><button class="btn" data-a="nuevoPres" data-id="${c.id}">+ Presupuesto para ${esc(c.nombre.split(' ')[0])}</button></div>
   <div class="row"><button class="btn bad sm" data-a="delCliente" data-id="${c.id}">Eliminar cliente</button></div>`;
 }
@@ -197,7 +195,7 @@ function nuevoDraft(clienteId) {
 }
 function vEditor() {
   const p = draft; if (!p) return vPresupuestos();
-  const t = total(p), g = t - costoTotal(p);
+  const t = total(p);
   return `<button class="back" data-a="cerrarEditor">‹ Presupuestos</button>
   <h1>Presupuesto #${p.num}</h1>
   <div class="card">
@@ -212,21 +210,20 @@ function vEditor() {
   <h2>Detalle</h2>
   <div id="items">${p.items.map((it, i) => `<div class="line">
     <input data-i="${i}" data-f="desc" placeholder="Descripción" value="${esc(it.desc)}">
-    <input data-i="${i}" data-f="cant" inputmode="decimal" value="${esc(it.cant)}" aria-label="Cantidad">
-    <input data-i="${i}" data-f="precio" inputmode="decimal" value="${esc(it.precio)}" aria-label="Precio">
+    <input data-i="${i}" data-f="cant" placeholder="Cant." inputmode="decimal" value="${esc(it.cant)}" aria-label="Cantidad">
+    <input data-i="${i}" data-f="precio" placeholder="Precio" inputmode="decimal" value="${esc(it.precio)}" aria-label="Precio">
     <button data-a="optItem" data-id="${i}" aria-label="Opcional" title="Marcar como opcional (el cliente elige)">${it.opc ? '★' : '☆'}</button>
     <button data-a="delItem" data-id="${i}" aria-label="Quitar">✕</button></div>`).join('') || '<div class="empty">Agregá mano de obra, materiales y adicionales.</div>'}</div>
-  <div class="sub">Descripción · Cant. · Precio unitario · ★ = opcional (el cliente elige, no suma al total)</div>
+  <div class="sub">Cantidad y precio unitario. ★ = opcional: el cliente elige y no suma al total.</div>
   <div class="row"><button class="btn ghost" data-a="addLista">+ Del listado</button><button class="btn ghost" data-a="addManual">+ Línea manual</button></div>
   <div class="total">Total: <span id="tot">${money(t)}</span></div>
-  <div class="sub" style="text-align:right">Ganancia estimada: <span id="gan">${money(g)}</span> (solo para vos, no aparece en el PDF)</div>
   <label>Condiciones y notas</label><textarea data-d="notas">${esc(p.notas)}</textarea>
   <div class="row"><button class="btn ok" data-a="guardarPres">💾 Guardar</button><button class="btn" data-a="wspPres">📲 Enviar por WhatsApp</button></div>
   <div class="row"><button class="btn ghost" data-a="pdfPres">📄 PDF / Imprimir</button>${p.nuevo ? '' : '<button class="btn bad" data-a="delPres">Eliminar</button>'}</div>
-  ${!p.nuevo && p.estado === 'aceptado' ? `<div class="card"><b>Presupuesto aceptado</b><div class="sub">Pagado ${money(pagado(p))} · Saldo ${money(saldo(p))}</div><div class="row"><button class="btn ghost" data-a="cobrarPres" data-id="${p.id}">💵 Registrar cobro</button><button class="btn ghost" data-a="trabajoDePres" data-id="${p.id}">📅 Agendar trabajo</button></div></div>` : ''}`;
+  ${!p.nuevo && p.estado === 'aceptado' ? `<div class="card"><b>Presupuesto aceptado ✔</b><div class="row"><button class="btn" data-a="trabajoDePres" data-id="${p.id}">📅 Agendar trabajo</button></div></div>` : ''}`;
 }
 function refreshTotals() {
-  $('#tot').textContent = money(total(draft)); $('#gan').textContent = money(total(draft) - costoTotal(draft));
+  $('#tot').textContent = money(total(draft));
 }
 function guardarDraft(silencioso) {
   if (!draft.clienteId) { toast('Elegí un cliente primero'); return false; }
@@ -272,19 +269,17 @@ function vPrecios() {
   <div id="lista">${listaPrecios(lista)}</div>`;
 }
 function listaPrecios(lista) {
-  if (!lista.length) return '<div class="empty">Lista vacía. Cargá tus trabajos y materiales con costo y precio de venta.</div>';
+  if (!lista.length) return '<div class="empty">Lista vacía. Cargá tus trabajos y materiales con su precio.</div>';
   return lista.map(x => {
-    const mg = cst(x) > 0 ? Math.round((pvp(x) - cst(x)) / cst(x) * 100) : null;
-    return `<div class="card item" data-a="editPrecio" data-id="${x.id}"><div><b>${esc(x.nombre)}</b><span class="sub">${esc(x.tipo)} ${num(x.usd) > 0 ? ' · USD ' + num(x.usd) : ''} · costo ${money(cst(x))}${mg !== null ? ` · margen ${mg}%` : ''}</span></div><b>${money(pvp(x))}</b></div>`;
+    return `<div class="card item" data-a="editPrecio" data-id="${x.id}"><div><b>${esc(x.nombre)}</b><span class="sub">${esc(x.tipo)} ${num(x.usd) > 0 ? ' · USD ' + num(x.usd) : ''}</span></div><b>${money(pvp(x))}</b></div>`;
   }).join('');
 }
 function formPrecio(x = {}) {
   return fld('Nombre *', 'nombre', x.nombre, 'text', 'required') +
     `<label>Tipo</label><select name="tipo">${TIPOS.map(t => `<option ${t === x.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select>` +
-    fld('Costo (lo que te sale a vos)', 'costo', x.costo ?? '', 'text', 'inputmode="decimal"') +
-    fld('Precio de venta en pesos *', 'precio', x.precio ?? '', 'text', 'inputmode="decimal" required') +
+    fld('Precio en pesos *', 'precio', x.precio ?? '', 'text', 'inputmode="decimal" required') +
     `<div class="sub" style="margin-top:8px">Opcional: si lo fijás en dólares, el precio en pesos se calcula con la cotización de Ajustes.</div>` +
-    fld('Precio de venta en USD', 'usd', x.usd ?? '', 'text', 'inputmode="decimal"') + fld('Costo en USD', 'costoUsd', x.costoUsd ?? '', 'text', 'inputmode="decimal"');
+    fld('Precio en USD', 'usd', x.usd ?? '', 'text', 'inputmode="decimal"');
 }
 
 /* ---------- AJUSTES ---------- */
@@ -292,7 +287,7 @@ function vAjustes() {
   const k = db.config;
   return `<h1>Ajustes</h1>
   <form id="cfg" class="card">
-    ${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}${fld('Alias / CBU para transferencias', 'alias', k.alias)}${fld('Cotización del dólar (para precios en USD)', 'dolar', k.dolar, 'text', 'inputmode="decimal"')}${fld('Precio del kWh (para calcular consumo)', 'kwh', k.kwh, 'text', 'inputmode="decimal"')}${fld('Garantía por defecto (meses)', 'garantiaMeses', k.garantiaMeses, 'number')}${fld('Link para reseñas (Google Maps, etc.)', 'resena', k.resena)}
+    ${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}${fld('Cotización del dólar (para precios en USD)', 'dolar', k.dolar, 'text', 'inputmode="decimal"')}${fld('Precio del kWh (para calcular consumo)', 'kwh', k.kwh, 'text', 'inputmode="decimal"')}${fld('Garantía por defecto (meses)', 'garantiaMeses', k.garantiaMeses, 'number')}${fld('Link para reseñas (Google Maps, etc.)', 'resena', k.resena)}
     ${fld('Validez por defecto de presupuestos (días)', 'validez', k.validez, 'number')}${fld('Mantenimiento cada (meses)', 'mantMeses', k.mantMeses, 'number')}
     ${fld('Condiciones por defecto', 'condiciones', k.condiciones, 'textarea')}
     <label>Logo</label>${k.logo ? `<img src="${k.logo}" style="max-height:60px;display:block;margin-bottom:6px" alt="">` : ''}<input type="file" id="logo" accept="image/*">
@@ -342,7 +337,7 @@ document.addEventListener('click', e => {
       if (!db.precios.length) return toast('Primero cargá tu lista en Precios');
       modal('Agregar del listado', `<label>Ítem</label><select name="pid">${db.precios.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(x => `<option value="${x.id}">${esc(x.nombre)} — ${money(pvp(x))}</option>`).join('')}</select>` + fld('Cantidad', 'cant', 1, 'text', 'inputmode="decimal"'), f => {
         const x = db.precios.find(y => y.id === f.pid);
-        draft.items.push({ desc: x.nombre, cant: num(f.cant) || 1, precio: pvp(x), costo: cst(x) }); render();
+        draft.items.push({ desc: x.nombre, cant: num(f.cant) || 1, precio: pvp(x) }); render();
       }, 'Agregar');
     },
     optItem: () => { const it = draft.items[Number(id)]; it.opc = !it.opc; render(); },
@@ -358,23 +353,22 @@ document.addEventListener('click', e => {
     },
     pdfPres: () => { if (guardarDraft(true)) { render(); pdfPres(draft); } },
     delPres: () => { if (confirm('¿Eliminar este presupuesto?')) { db.presupuestos = db.presupuestos.filter(p => p.id !== draft.id); save(); draft = null; go('presupuestos'); } },
-    nuevoPrecio: () => modal('Nuevo ítem', formPrecio(), f => { db.precios.push({ id: uid(), nombre: f.nombre, tipo: f.tipo, costo: num(f.costo), precio: num(f.precio), usd: num(f.usd), costoUsd: num(f.costoUsd) }); save(); render(); }),
+    nuevoPrecio: () => modal('Nuevo ítem', formPrecio(), f => { db.precios.push({ id: uid(), nombre: f.nombre, tipo: f.tipo, precio: num(f.precio), usd: num(f.usd) }); save(); render(); }),
     editPrecio: () => {
       const x = db.precios.find(y => y.id === id);
       modal('Editar ítem', formPrecio(x) + `<label><input type="checkbox" name="borrar" style="width:auto"> Eliminar este ítem</label>`, f => {
-        if (f.borrar) db.precios = db.precios.filter(y => y.id !== id); else Object.assign(x, { nombre: f.nombre, tipo: f.tipo, costo: num(f.costo), precio: num(f.precio), usd: num(f.usd), costoUsd: num(f.costoUsd) });
+        if (f.borrar) db.precios = db.precios.filter(y => y.id !== id); else Object.assign(x, { nombre: f.nombre, tipo: f.tipo, precio: num(f.precio), usd: num(f.usd) });
         save(); render();
       });
     },
     subirPrecios: () => {
       if (!db.precios.length) return toast('No hay precios cargados');
       modal('Actualizar precios por %', fld('Porcentaje (ej: 10 sube, -5 baja)', 'pct', '', 'text', 'inputmode="decimal" required') +
-        `<label>Aplicar a</label><select name="que"><option value="ambos">Costo y precio de venta</option><option value="precio">Solo precio de venta</option></select>` +
         `<label>Tipo</label><select name="tipo"><option value="">Todos</option>${TIPOS.map(t => `<option>${t}</option>`).join('')}</select>`, f => {
           const k = 1 + num(f.pct) / 100;
           if (k <= 0) { toast('Porcentaje inválido'); return false; }
           let n = 0;
-          db.precios.forEach(x => { if (f.tipo && x.tipo !== f.tipo) return; x.precio = Math.round(num(x.precio) * k); if (num(x.usd)) x.usd = Math.round(num(x.usd) * k * 100) / 100; if (f.que === 'ambos') { x.costo = Math.round(num(x.costo) * k); if (num(x.costoUsd)) x.costoUsd = Math.round(num(x.costoUsd) * k * 100) / 100; } n++; });
+          db.precios.forEach(x => { if (f.tipo && x.tipo !== f.tipo) return; x.precio = Math.round(num(x.precio) * k); if (num(x.usd)) x.usd = Math.round(num(x.usd) * k * 100) / 100; n++; });
           save(); render(); toast(`${n} precios actualizados`);
         }, 'Aplicar');
     },

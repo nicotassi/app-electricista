@@ -4,6 +4,7 @@ const SB_URL = 'https://qsijvmbhblestmrjhznw.supabase.co';
 const SB_KEY = 'sb_publishable_3Iyro2OVmwFbLeYkqvlnNA_6a5-v4Po';
 let meta = { key: '', seq: 0, shadow: {}, pending: {}, last: 0 };
 let syncState = 'off'; // off | ok | sync | err
+const SYNC_ON = false; // la sincronización está apagada mientras seguimos mejorando la app
 
 /* ---------- IndexedDB ---------- */
 const idb = (() => {
@@ -69,7 +70,7 @@ function applyRemote(recs) {
 
 /* ---------- sincronizar ---------- */
 let syncing = false, syncT = null;
-function schedSync(ms = 1500) { clearTimeout(syncT); syncT = setTimeout(sync, ms); }
+function schedSync(ms = 1500) { if (!SYNC_ON) return; clearTimeout(syncT); syncT = setTimeout(sync, ms); }
 async function rpc(changes) {
   const r = await fetch(SB_URL + '/rest/v1/rpc/brian_sync', {
     method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
@@ -79,6 +80,7 @@ async function rpc(changes) {
   return r.json();
 }
 async function sync(manual) {
+  if (!SYNC_ON) return;
   if (!meta.key) { syncState = 'off'; return; }
   if (syncing) return;
   if (!navigator.onLine) { syncState = 'err'; if (manual) toast('Sin señal: se sincroniza solo cuando vuelva'); updateBadge(); return; }
@@ -118,9 +120,10 @@ function badgeHtml() {
   if (syncState === 'err' || !navigator.onLine) return `📴 Sin conexión · ${n} cambio${n === 1 ? '' : 's'} por subir`;
   return n ? `⏳ ${n} cambio${n === 1 ? '' : 's'} por subir` : `✅ Sincronizado ${meta.last ? ago(meta.last) : ''}`;
 }
-function syncBadge() { return `<div class="sub syncb" id="syncb" data-a="syncAhora">${badgeHtml()}</div>`; }
+function syncBadge() { return SYNC_ON ? `<div class="sub syncb" id="syncb" data-a="syncAhora">${badgeHtml()}</div>` : ''; }
 function updateBadge() { const el = document.getElementById('syncb'); if (el) el.innerHTML = badgeHtml(); }
 function syncCard() {
+  if (!SYNC_ON) return `<div class="card"><b>Sincronización: próximamente</b><p class="sub">Por ahora tus datos se guardan en este celular y funciona sin señal. Hacé un backup seguido.</p></div>`;
   if (!meta.key) return `<div class="card"><p class="sub">Con la sincronización tus datos quedan guardados en la nube y podés usar la app en otro celular. Sin señal sigue funcionando y sube todo cuando vuelve.</p>
     <div class="row"><button class="btn" data-a="syncActivar">☁️ Activar sincronización</button><button class="btn ghost" data-a="syncClave">Ya tengo una clave</button></div></div>`;
   return `<div class="card"><p>${badgeHtml()}</p>
@@ -147,10 +150,12 @@ async function boot() {
   collect(); flush();
   render();
   if (typeof handleHash === 'function') { handleHash(); addEventListener('hashchange', handleHash); }
-  if (meta.key) schedSync(500);
-  setInterval(() => { if (meta.key) sync(); else updateBadge(); }, 60000);
-  addEventListener('online', () => schedSync(500));
-  addEventListener('offline', updateBadge);
+  if (SYNC_ON && meta.key) schedSync(500);
+  if (SYNC_ON) {
+    setInterval(() => { if (meta.key) sync(); else updateBadge(); }, 60000);
+    addEventListener('online', () => schedSync(500));
+    addEventListener('offline', updateBadge);
+  }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 boot();
