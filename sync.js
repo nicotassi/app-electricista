@@ -141,7 +141,7 @@ const AUTH_MSG = {
 EXTRA.auth = function vAuth() {
   const reg = authMode === 'registro';
   return `<div class="auth-wrap">
-    <div class="auth-logo"><svg viewBox="0 0 512 512"><path d="M290 70 150 290h92l-28 152 148-228h-96z" fill="#e8884f"/></svg></div>
+    <img class="auth-logo" src="logo.png" alt="">
     ${installCard(true)}
     <h1>${esc(db.config.negocio)}</h1><div class="sub">${esc(db.config.sub)}</div>
     <div class="seg"><button data-a="authModo" data-id="login" class="${!reg ? 'on' : ''}">Ingresar</button><button data-a="authModo" data-id="registro" class="${reg ? 'on' : ''}">Crear cuenta</button></div>

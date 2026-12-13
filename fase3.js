@@ -6,7 +6,7 @@ function printHtml(html, title) {
   const t = document.title; document.title = title || t;
   setTimeout(() => { window.print(); document.title = t; }, 100);
 }
-const headPrint = () => { const k = db.config; return `<div class="head"><div><h1>${esc(k.negocio)}</h1><div>${esc(k.sub)}</div>${k.tel ? `<div>Tel: ${esc(k.tel)}</div>` : ''}</div>${k.logo ? `<img src="${k.logo}" alt="">` : ''}</div>`; };
+const headPrint = () => { const k = db.config; return `<div class="head"><div><h1>${esc(k.negocio)}</h1><div>${esc(k.sub)}</div>${k.tel ? `<div>Tel: ${esc(k.tel)}</div>` : ''}</div><img src="${k.logo || 'logo.png'}" alt=""></div>`; };
 
 /* ---------- garantía ---------- */
 const GARANTIA_TXT = 'La garantía cubre defectos de instalación y de mano de obra durante el plazo indicado, contado desde la fecha de instalación. No cubre daños por mal uso, variaciones de tensión de la red, falta de mantenimiento, golpes o intervención de terceros. Para conservar la garantía se recomienda realizar el mantenimiento preventivo una vez al año. Para reclamos, comunicarse con el instalador.';

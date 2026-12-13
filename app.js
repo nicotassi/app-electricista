@@ -97,7 +97,7 @@ function vInicio() {
   const vacio = !db.clientes.length && !db.presupuestos.length;
   const prox = trabHoy[0], pc = prox && cliente(prox.clienteId);
   const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
-  return `${installCard()}<div class="eyebrow">${esc(fecha)}</div>
+  return `${installCard()}<img class="hdr-logo" src="logo.png" alt=""><div class="eyebrow">${esc(fecha)}</div>
   <h1>Hola, ${esc(db.config.negocio.split(' ')[0])}</h1>
   <div class="hero" data-go="agenda">
     <div class="k">Trabajos de hoy</div><div class="bignum">${trabHoy.length}</div>
@@ -250,7 +250,7 @@ function textoWsp(p) {
 }
 function pdfPres(p) {
   const c = cliente(p.clienteId) || {}, k = db.config;
-  $('#print').innerHTML = `<div class="head"><div><h1>${esc(k.negocio)}</h1><div>${esc(k.sub)}</div>${k.tel ? `<div>Tel: ${esc(k.tel)}</div>` : ''}</div>${k.logo ? `<img src="${k.logo}" alt="">` : ''}</div>
+  $('#print').innerHTML = `<div class="head"><div><h1>${esc(k.negocio)}</h1><div>${esc(k.sub)}</div>${k.tel ? `<div>Tel: ${esc(k.tel)}</div>` : ''}</div><img src="${k.logo || 'logo.png'}" alt=""></div>
   <h2 style="margin:14px 0 2px">Presupuesto N° ${p.num}</h2>
   <div>Fecha: ${fdate(p.fecha)} · Válido hasta: ${fdate(addDays(p.fecha, num(p.validez)))}</div>
   <div style="margin-top:8px"><b>Cliente:</b> ${esc(c.nombre || '')}${c.dir ? ' · ' + esc(c.dir) : ''}${c.tel ? ' · ' + esc(c.tel) : ''}</div>
