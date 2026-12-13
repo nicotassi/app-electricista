@@ -68,7 +68,7 @@ EXTRA.stock = function vStock() {
 };
 function formStock(s = {}) {
   return fld('Material', 'nombre', s.nombre, 'text', 'required list="pl"') + `<datalist id="pl">${db.precios.map(p => `<option value="${esc(p.nombre)}">`).join('')}</datalist>` +
-    fld('Unidad (m, kg, u...)', 'unidad', s.unidad || 'u') + fld('Cantidad que tengo', 'cant', s.cant ?? 0, 'text', 'inputmode="decimal"') + fld('Avisarme si baja de', 'min', s.min ?? 0, 'text', 'inputmode="decimal"');
+    fld('Unidad (m, kg, u...)', 'unidad', s.unidad || 'u') + fld('Cantidad que tengo', 'cant', (s.cant == null ? 0 : s.cant), 'text', 'inputmode="decimal"') + fld('Avisarme si baja de', 'min', (s.min == null ? 0 : s.min), 'text', 'inputmode="decimal"');
 }
 
 /* ---------- calculadoras ---------- */

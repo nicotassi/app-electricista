@@ -11,9 +11,11 @@ const DEF = {
 };
 const KINDS = ['clientes', 'presupuestos', 'precios', 'trabajos', 'cobros', 'gastos', 'fotos', 'stock', 'biblioteca'];
 const EXTRA = {}; // vistas extra (fase3.js)
-let db = structuredClone(DEF); // se carga al iniciar (ver sync.js)
+const clone = o => JSON.parse(JSON.stringify(o));
+const formObj = form => { const o = {}; new FormData(form).forEach((v, k) => { o[k] = v; }); return o; };
+let db = clone(DEF); // se carga al iniciar (ver sync.js)
 function normalize(d) {
-  const o = { ...structuredClone(DEF), ...(d || {}), config: { ...DEF.config, ...((d && d.config) || {}) } };
+  const o = { ...clone(DEF), ...(d || {}), config: { ...DEF.config, ...((d && d.config) || {}) } };
   KINDS.forEach(k => { if (!Array.isArray(o[k])) o[k] = []; });
   return o;
 }
@@ -21,7 +23,7 @@ function save() { collect(); persist(); schedSync(); }
 
 /* ---------- utilidades ---------- */
 const $ = (s, r = document) => r.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const money = n => '$ ' + (Number(n) || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -59,7 +61,7 @@ function modal(title, body, onSubmit, okText = 'Guardar') {
   m.addEventListener('click', e => { if (e.target === m) m.remove(); });
   m.querySelector('form').onsubmit = e => {
     e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target));
+    const f = formObj(e.target);
     if (onSubmit(f) !== false) m.remove();
   };
   const first = m.querySelector('input,select,textarea'); if (first && !first.type.match(/date/)) first.focus();
@@ -279,9 +281,9 @@ function listaPrecios(lista) {
 function formPrecio(x = {}) {
   return fld('Nombre *', 'nombre', x.nombre, 'text', 'required') +
     `<label>Tipo</label><select name="tipo">${TIPOS.map(t => `<option ${t === x.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select>` +
-    fld('Precio en pesos *', 'precio', x.precio ?? '', 'text', 'inputmode="decimal" required') +
+    fld('Precio en pesos *', 'precio', (x.precio == null ? '' : x.precio), 'text', 'inputmode="decimal" required') +
     `<div class="sub" style="margin-top:8px">Opcional: si lo fijás en dólares, el precio en pesos se calcula con la cotización de Ajustes.</div>` +
-    fld('Precio en USD', 'usd', x.usd ?? '', 'text', 'inputmode="decimal"');
+    fld('Precio en USD', 'usd', (x.usd == null ? '' : x.usd), 'text', 'inputmode="decimal"');
 }
 
 /* ---------- AJUSTES ---------- */
@@ -330,7 +332,7 @@ const FS = [['Normal', 1], ['Grande', 1.15], ['Muy grande', 1.3], ['Enorme', 1.4
 function fsActual() { const f = parseFloat(localStorage.getItem('brian_fs')); return f >= 1 && f <= 1.6 ? f : 1; }
 function fsCard() {
   const cur = fsActual();
-  return `<div class="card"><div class="sub">Tamaño de letra</div><div class="fs-row">${FS.map(([n, v], i) => `<button class="${v === cur ? 'on' : ''}" data-a="fs" data-id="${v}" style="font-size:${(0.9 + i * 0.18).toFixed(2)}rem">A</button>`).join('')}</div><div class="sub">${esc(FS.find(x => x[1] === cur)?.[0] || 'Normal')}</div></div>`;
+  return `<div class="card"><div class="sub">Tamaño de letra</div><div class="fs-row">${FS.map(([n, v], i) => `<button class="${v === cur ? 'on' : ''}" data-a="fs" data-id="${v}" style="font-size:${(0.9 + i * 0.18).toFixed(2)}rem">A</button>`).join('')}</div><div class="sub">${esc((FS.find(x => x[1] === cur) || ['Normal'])[0])}</div></div>`;
 }
 /* ---------- eventos ---------- */
 document.addEventListener('click', e => {
@@ -457,7 +459,7 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', e => {
   if (e.target.id !== 'cfg') return;
   e.preventDefault();
-  const f = Object.fromEntries(new FormData(e.target));
+  const f = formObj(e.target);
   Object.assign(db.config, f, { validez: num(f.validez) || 7, mantMeses: num(f.mantMeses) || 12, garantiaMeses: num(f.garantiaMeses) || 12 });
   save(); toast('Ajustes guardados ✔'); render();
 });

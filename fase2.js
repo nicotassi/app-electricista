@@ -113,9 +113,19 @@ function abrirFirma(t) {
   const g = cv.getContext('2d'); g.lineWidth = 4; g.lineCap = 'round'; g.strokeStyle = '#000';
   let draw = false, dirty = false;
   const pos = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
-  cv.addEventListener('pointerdown', e => { draw = true; cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .1, y + .1); g.stroke(); dirty = true; });
-  cv.addEventListener('pointermove', e => { if (!draw) return; const [x, y] = pos(e); g.lineTo(x, y); g.stroke(); });
-  ['pointerup', 'pointercancel'].forEach(ev => cv.addEventListener(ev, () => { draw = false; }));
+  const ini = (e) => { draw = true; const [x, y] = pos(e); g.beginPath(); g.moveTo(x, y); g.lineTo(x + .1, y + .1); g.stroke(); dirty = true; };
+  const mov = (e) => { if (!draw) return; const [x, y] = pos(e); g.lineTo(x, y); g.stroke(); };
+  const fin = () => { draw = false; };
+  if (window.PointerEvent) {
+    cv.addEventListener('pointerdown', e => { try { cv.setPointerCapture(e.pointerId); } catch (_) { /* nada */ } ini(e); });
+    cv.addEventListener('pointermove', mov);
+    ['pointerup', 'pointercancel'].forEach(ev => cv.addEventListener(ev, fin));
+  } else { // iPhone con iOS viejo: eventos táctiles
+    const t = ev => ev.touches[0] || ev.changedTouches[0];
+    cv.addEventListener('touchstart', ev => { ev.preventDefault(); ini(t(ev)); }, { passive: false });
+    cv.addEventListener('touchmove', ev => { ev.preventDefault(); mov(t(ev)); }, { passive: false });
+    cv.addEventListener('touchend', fin);
+  }
   m.querySelector('#fclr').onclick = () => { g.clearRect(0, 0, cv.width, cv.height); dirty = false; };
   m.querySelector('#fok').onclick = () => {
     if (!dirty) return toast('Falta la firma');

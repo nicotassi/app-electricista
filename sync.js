@@ -158,7 +158,7 @@ EXTRA.auth = function vAuth() {
   </div>`;
 };
 async function authSubmit(form) {
-  const f = Object.fromEntries(new FormData(form)), reg = authMode === 'registro';
+  const f = formObj(form), reg = authMode === 'registro';
   authEmail = (f.email || '').trim(); authErr = '';
   if (reg && f.password !== f.password2) { authErr = 'Las contraseñas no coinciden.'; return render(); }
   if (!navigator.onLine) { authErr = 'Sin internet. Conectate para crear la cuenta o ingresar.'; return render(); }
@@ -227,6 +227,7 @@ async function boot() {
   collect(); flush();
   if (!meta.token) { view = 'auth'; }
   render();
+  window.__brianOk = true;
   if (typeof handleHash === 'function') { if (meta.token) handleHash(); addEventListener('hashchange', () => { if (meta.token) handleHash(); }); }
   if (meta.token) schedSync(500);
   if (SYNC_ON) {

@@ -30,10 +30,20 @@
 </nav>
 <div id="print"></div>
 <div id="toast"></div>
+<noscript><p style="padding:20px;font:17px sans-serif">Esta app necesita JavaScript activado.</p></noscript>
 <script src="app.js"></script>
 <script src="fase2.js"></script>
 <script src="qrcode.js"></script>
 <script src="fase3.js"></script>
 <script src="sync.js"></script>
+<script>
+/* Si la app no logra arrancar (iPhone con iOS muy viejo), avisar en vez de dejar la pantalla en blanco */
+setTimeout(function () {
+  if (window.__brianOk) return;
+  var a = document.getElementById('app');
+  if (!a) return;
+  a.innerHTML = '<div style="padding:24px;font:18px/1.5 -apple-system,sans-serif;color:#15130f"><h2 style="font-size:24px">No pude iniciar la app</h2><p>Lo más probable es que la versión de iOS de este iPhone sea muy vieja o que se esté usando un navegador que no es Safari.</p><p>1) Abrí este link en <b>Safari</b>.<br>2) Si sigue igual, actualizá el iPhone: <b>Ajustes → General → Actualización de software</b>.</p><p style="color:#6a6455;font-size:15px">Si no se puede actualizar, avisale a quien te pasó la app.</p></div>';
+}, 5000);
+</script>
 </body>
 </html>
