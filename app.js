@@ -1,0 +1,417 @@
+'use strict';
+/* App Brian Byrne - Fase 1. Datos guardados en el celular (localStorage). */
+const KEY = 'brian_app_v1';
+const DEF = {
+  clientes: [], presupuestos: [], precios: [],
+  config: {
+    negocio: 'Brian Byrne', sub: 'Electricidad y aire acondicionado', tel: '', logo: '',
+    validez: 7, mantMeses: 12,
+    condiciones: 'Precios sujetos a variación pasada la fecha de validez. Seña del 50% para reservar fecha. Garantía de instalación según corresponda.'
+  }
+};
+let db = load();
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY)) || {};
+    return { ...structuredClone(DEF), ...d, config: { ...DEF.config, ...(d.config || {}) } };
+  } catch (e) { return structuredClone(DEF); }
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch (e) { toast('⚠️ No se pudo guardar (poco espacio). Hacé un backup.'); }
+}
+
+/* ---------- utilidades ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const money = n => '$ ' + (Number(n) || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const today = () => iso(new Date());
+const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+const addMonths = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setMonth(d.getMonth() + n); return iso(d); };
+const diffDays = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+const fdate = s => s ? s.split('-').reverse().join('/') : '';
+const num = v => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? 0 : n; };
+const cliente = id => db.clientes.find(c => c.id === id);
+const total = p => p.items.reduce((a, i) => a + num(i.cant) * num(i.precio), 0);
+const costoTotal = p => p.items.reduce((a, i) => a + num(i.cant) * num(i.costo), 0);
+const estadoReal = p => (p.estado === 'enviado' && today() > addDays(p.fecha, num(p.validez))) ? 'vencido' : p.estado;
+const ESTADOS = ['borrador', 'enviado', 'aceptado', 'rechazado'];
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+function toast(t) {
+  const el = $('#toast'); el.textContent = t; el.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2400);
+}
+function waLink(tel, texto) {
+  let d = String(tel || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (d && !d.startsWith('54')) d = '54' + d;
+  return `https://wa.me/${d}?text=${encodeURIComponent(texto)}`;
+}
+const mapLink = dir => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(dir);
+function fld(label, name, val = '', type = 'text', attrs = '') {
+  if (type === 'textarea') return `<label>${label}</label><textarea name="${name}" ${attrs}>${esc(val)}</textarea>`;
+  return `<label>${label}</label><input name="${name}" type="${type}" value="${esc(val)}" ${attrs}>`;
+}
+function modal(title, body, onSubmit, okText = 'Guardar') {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<form class="sheet"><h3>${esc(title)}</h3>${body}<div class="row"><button type="button" class="btn ghost" data-close>Cancelar</button><button class="btn">${okText}</button></div></form>`;
+  document.body.appendChild(m);
+  m.querySelector('[data-close]').onclick = () => m.remove();
+  m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+  m.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (onSubmit(f) !== false) m.remove();
+  };
+  const first = m.querySelector('input,select,textarea'); if (first && !first.type.match(/date/)) first.focus();
+}
+
+/* ---------- navegación ---------- */
+let view = 'inicio', param = null, draft = null, filtro = 'todos', busca = '';
+function go(v, p) { view = v; param = p || null; busca = ''; render(); window.scrollTo(0, 0); }
+function render() {
+  const fn = { inicio: vInicio, clientes: vClientes, cliente: vCliente, presupuestos: vPresupuestos, editor: vEditor, precios: vPrecios, ajustes: vAjustes }[view];
+  $('#app').innerHTML = fn();
+  const nav = { cliente: 'clientes', editor: 'presupuestos' }[view] || view;
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.go === nav));
+}
+
+/* ---------- INICIO ---------- */
+function vInicio() {
+  const hoy = today(), mes = hoy.slice(0, 7);
+  const aceptMes = db.presupuestos.filter(p => p.estado === 'aceptado' && (p.fechaAcept || p.fecha).slice(0, 7) === mes);
+  const abiertos = db.presupuestos.filter(p => ['enviado'].includes(estadoReal(p)));
+  const seguir = db.presupuestos.filter(p => p.estado === 'enviado').map(p => ({ p, dias: diffDays(p.fechaEnvio || p.fecha, hoy) }))
+    .filter(x => x.dias >= 3 || estadoReal(x.p) === 'vencido').sort((a, b) => b.dias - a.dias);
+  const mant = [];
+  db.clientes.forEach(c => (c.equipos || []).forEach(e => {
+    if (!e.fecha) return;
+    const prox = addMonths(e.ultMant || e.fecha, db.config.mantMeses);
+    if (diffDays(hoy, prox) <= 60) mant.push({ c, e, prox, dias: diffDays(hoy, prox) });
+  }));
+  mant.sort((a, b) => a.dias - b.dias);
+  const vacio = !db.clientes.length && !db.presupuestos.length;
+  return `<h1>Hola, ${esc(db.config.negocio.split(' ')[0])} 👋</h1>
+  <div class="grid">
+    <div class="stat"><small>Aceptado este mes</small><strong>${money(aceptMes.reduce((a, p) => a + total(p), 0))}</strong></div>
+    <div class="stat"><small>Esperando respuesta</small><strong>${abiertos.length}</strong><small>${money(abiertos.reduce((a, p) => a + total(p), 0))}</small></div>
+  </div>
+  <div class="row"><button class="btn" data-a="nuevoPres">+ Presupuesto</button><button class="btn ghost" data-a="nuevoCliente">+ Cliente</button></div>
+  ${vacio ? `<div class="empty">Empezá cargando tu primer cliente y armando un presupuesto.<br>Después cargá tu lista de precios en <b>Precios</b> para presupuestar en segundos.</div>` : ''}
+  ${seguir.length ? `<h2>Hacer seguimiento</h2>` + seguir.map(({ p, dias }) => {
+    const c = cliente(p.clienteId);
+    return `<div class="card item" data-a="abrirPres" data-id="${p.id}"><div><b>#${p.num} · ${esc(c ? c.nombre : 'Sin cliente')}</b><span class="sub">${money(total(p))} · enviado hace ${dias} día${dias === 1 ? '' : 's'}</span></div><span class="badge ${estadoReal(p)}">${estadoReal(p)}</span></div>`;
+  }).join('') : ''}
+  ${mant.length ? `<h2>Mantenimientos</h2>` + mant.map(({ c, e, prox, dias }) =>
+    `<div class="card item" data-a="abrirCliente" data-id="${c.id}"><div><b>${esc(c.nombre)}</b><span class="sub">${esc(e.marca)} ${esc(e.modelo)} · ${dias < 0 ? 'atrasado ' + (-dias) + ' días' : 'en ' + dias + ' días'} (${fdate(prox)})</span></div><span>›</span></div>`).join('') : ''}
+  <p class="sub">Próximamente: agenda, cobros y caja, garantías.</p>`;
+}
+
+/* ---------- CLIENTES ---------- */
+function vClientes() {
+  const q = busca.toLowerCase();
+  const lista = db.clientes.filter(c => !q || (c.nombre + ' ' + c.tel + ' ' + c.dir).toLowerCase().includes(q))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return `<h1>Clientes</h1>
+  <input id="busca" placeholder="Buscar por nombre, teléfono o dirección" value="${esc(busca)}">
+  <div class="row"><button class="btn" data-a="nuevoCliente">+ Nuevo cliente</button></div>
+  <div id="lista">${listaClientes(lista)}</div>`;
+}
+function listaClientes(lista) {
+  if (!lista.length) return `<div class="empty">No hay clientes${busca ? ' que coincidan' : ' cargados todavía'}.</div>`;
+  return lista.map(c => `<div class="card item" data-a="abrirCliente" data-id="${c.id}"><div><b>${esc(c.nombre)}</b><span class="sub">${esc(c.tel)} ${c.dir ? '· ' + esc(c.dir) : ''}</span></div><span>›</span></div>`).join('');
+}
+function formCliente(c = {}) {
+  const orig = ['', 'Recomendación', 'WhatsApp', 'Instagram/Facebook', 'Cartel/Volante', 'Cliente anterior', 'Otro'];
+  return fld('Nombre y apellido *', 'nombre', c.nombre, 'text', 'required') + fld('Teléfono / WhatsApp (con código de área)', 'tel', c.tel, 'tel', 'inputmode="tel"') +
+    fld('Dirección', 'dir', c.dir) + fld('Notas (acceso, altura, horarios...)', 'notas', c.notas, 'textarea') +
+    `<label>¿Cómo llegó?</label><select name="origen">${orig.map(o => `<option ${o === c.origen ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+}
+function vCliente() {
+  const c = cliente(param); if (!c) return vClientes();
+  const pres = db.presupuestos.filter(p => p.clienteId === c.id).sort((a, b) => b.num - a.num);
+  const eqs = c.equipos || [];
+  return `<button class="back" data-go="clientes">‹ Clientes</button>
+  <h1>${esc(c.nombre)}</h1>
+  <div class="card">
+    ${c.tel ? `<div>📞 <a href="tel:${esc(c.tel)}">${esc(c.tel)}</a></div>` : ''}
+    ${c.dir ? `<div>📍 ${esc(c.dir)}</div>` : ''}
+    ${c.notas ? `<div class="sub" style="margin-top:6px">📝 ${esc(c.notas)}</div>` : ''}
+    ${c.origen ? `<div class="sub">Llegó por: ${esc(c.origen)}</div>` : ''}
+  </div>
+  <div class="row">
+    ${c.tel ? `<a class="btn ok sm" target="_blank" rel="noopener" href="${waLink(c.tel, 'Hola ' + c.nombre.split(' ')[0] + '!')}">WhatsApp</a><a class="btn sm" href="tel:${esc(c.tel)}">Llamar</a>` : ''}
+    ${c.dir ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${mapLink(c.dir)}">Mapa</a>` : ''}
+    <button class="btn sm ghost" data-a="editCliente" data-id="${c.id}">Editar</button>
+  </div>
+  <h2>Equipos instalados</h2>
+  ${eqs.map(e => {
+    const prox = e.fecha ? addMonths(e.ultMant || e.fecha, db.config.mantMeses) : '';
+    return `<div class="card"><b>${esc(e.marca)} ${esc(e.modelo)}</b> ${e.frig ? `· ${esc(e.frig)} frigorías` : ''}
+    <div class="sub">${e.serie ? 'N° serie: ' + esc(e.serie) + ' · ' : ''}${e.fecha ? 'Instalado: ' + fdate(e.fecha) : ''}${prox ? ' · Próx. mantenimiento: ' + fdate(prox) : ''}</div>
+    ${e.notas ? `<div class="sub">${esc(e.notas)}</div>` : ''}
+    <div class="row"><button class="btn sm ghost" data-a="editEquipo" data-id="${c.id}" data-eq="${e.id}">Editar</button>
+    ${e.fecha ? `<button class="btn sm ghost" data-a="mantHecho" data-id="${c.id}" data-eq="${e.id}">Mantenimiento hecho hoy</button>` : ''}</div></div>`;
+  }).join('') || '<div class="empty">Sin equipos cargados.</div>'}
+  <button class="btn ghost" data-a="nuevoEquipo" data-id="${c.id}">+ Agregar equipo</button>
+  <h2>Presupuestos</h2>
+  ${pres.map(filaPres).join('') || '<div class="empty">Todavía no hay presupuestos.</div>'}
+  <div class="row"><button class="btn" data-a="nuevoPres" data-id="${c.id}">+ Presupuesto para ${esc(c.nombre.split(' ')[0])}</button></div>
+  <div class="row"><button class="btn bad sm" data-a="delCliente" data-id="${c.id}">Eliminar cliente</button></div>`;
+}
+function formEquipo(e = {}) {
+  return fld('Marca', 'marca', e.marca) + fld('Modelo', 'modelo', e.modelo) + fld('Frigorías', 'frig', e.frig, 'text', 'inputmode="numeric"') +
+    fld('N° de serie', 'serie', e.serie) + fld('Fecha de instalación', 'fecha', e.fecha || today(), 'date') + fld('Notas', 'notas', e.notas, 'textarea');
+}
+
+/* ---------- PRESUPUESTOS ---------- */
+function filaPres(p) {
+  const c = cliente(p.clienteId), er = estadoReal(p);
+  return `<div class="card item" data-a="abrirPres" data-id="${p.id}"><div><b>#${p.num} · ${esc(c ? c.nombre : 'Sin cliente')}</b><span class="sub">${fdate(p.fecha)} · ${money(total(p))}</span></div><span class="badge ${er}">${er}</span></div>`;
+}
+function vPresupuestos() {
+  const lista = db.presupuestos.filter(p => filtro === 'todos' || estadoReal(p) === filtro).sort((a, b) => b.num - a.num);
+  return `<h1>Presupuestos</h1>
+  <div class="chips">${['todos', 'borrador', 'enviado', 'aceptado', 'rechazado', 'vencido'].map(f => `<button class="chip ${f === filtro ? 'on' : ''}" data-a="filtro" data-id="${f}">${cap(f)}</button>`).join('')}</div>
+  <div class="row"><button class="btn" data-a="nuevoPres">+ Nuevo presupuesto</button></div>
+  ${lista.map(filaPres).join('') || '<div class="empty">No hay presupuestos acá.</div>'}`;
+}
+function nuevoDraft(clienteId) {
+  const n = db.presupuestos.reduce((a, p) => Math.max(a, p.num), 0) + 1;
+  return { id: uid(), num: n, clienteId: clienteId || '', fecha: today(), validez: db.config.validez, estado: 'borrador', items: [], notas: db.config.condiciones, nuevo: true };
+}
+function vEditor() {
+  const p = draft; if (!p) return vPresupuestos();
+  const t = total(p), g = t - costoTotal(p);
+  return `<button class="back" data-a="cerrarEditor">‹ Presupuestos</button>
+  <h1>Presupuesto #${p.num}</h1>
+  <div class="card">
+    <label>Cliente</label>
+    <select data-d="clienteId"><option value="">— elegir cliente —</option>${db.clientes.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(c => `<option value="${c.id}" ${c.id === p.clienteId ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>
+    <button class="btn ghost sm" style="margin-top:8px" data-a="clienteRapido">+ Cliente nuevo</button>
+    <div class="grid"><div><label>Fecha</label><input type="date" data-d="fecha" value="${p.fecha}"></div>
+    <div><label>Validez (días)</label><input type="number" inputmode="numeric" data-d="validez" value="${esc(p.validez)}"></div></div>
+    <label>Estado</label><select data-d="estado">${ESTADOS.map(s => `<option value="${s}" ${s === p.estado ? 'selected' : ''}>${cap(s)}</option>`).join('')}</select>
+    ${estadoReal(p) === 'vencido' ? '<div class="sub" style="color:var(--warn)">⚠️ Este presupuesto está vencido.</div>' : ''}
+  </div>
+  <h2>Detalle</h2>
+  <div id="items">${p.items.map((it, i) => `<div class="line">
+    <input data-i="${i}" data-f="desc" placeholder="Descripción" value="${esc(it.desc)}">
+    <input data-i="${i}" data-f="cant" inputmode="decimal" value="${esc(it.cant)}" aria-label="Cantidad">
+    <input data-i="${i}" data-f="precio" inputmode="decimal" value="${esc(it.precio)}" aria-label="Precio">
+    <button data-a="delItem" data-id="${i}" aria-label="Quitar">✕</button></div>`).join('') || '<div class="empty">Agregá mano de obra, materiales y adicionales.</div>'}</div>
+  <div class="sub">Descripción · Cant. · Precio unitario</div>
+  <div class="row"><button class="btn ghost" data-a="addLista">+ Del listado</button><button class="btn ghost" data-a="addManual">+ Línea manual</button></div>
+  <div class="total">Total: <span id="tot">${money(t)}</span></div>
+  <div class="sub" style="text-align:right">Ganancia estimada: <span id="gan">${money(g)}</span> (solo para vos, no aparece en el PDF)</div>
+  <label>Condiciones y notas</label><textarea data-d="notas">${esc(p.notas)}</textarea>
+  <div class="row"><button class="btn ok" data-a="guardarPres">💾 Guardar</button><button class="btn" data-a="wspPres">📲 Enviar por WhatsApp</button></div>
+  <div class="row"><button class="btn ghost" data-a="pdfPres">📄 PDF / Imprimir</button>${p.nuevo ? '' : '<button class="btn bad" data-a="delPres">Eliminar</button>'}</div>`;
+}
+function refreshTotals() {
+  $('#tot').textContent = money(total(draft)); $('#gan').textContent = money(total(draft) - costoTotal(draft));
+}
+function guardarDraft(silencioso) {
+  if (!draft.clienteId) { toast('Elegí un cliente primero'); return false; }
+  if (!draft.items.length) { toast('Agregá al menos un ítem'); return false; }
+  const { nuevo, ...p } = draft;
+  p.validez = num(p.validez) || db.config.validez;
+  if (p.estado === 'aceptado' && !p.fechaAcept) p.fechaAcept = today();
+  if (p.estado === 'enviado' && !p.fechaEnvio) p.fechaEnvio = today();
+  const i = db.presupuestos.findIndex(x => x.id === p.id);
+  if (i >= 0) db.presupuestos[i] = p; else db.presupuestos.push(p);
+  draft = { ...p }; draft.items = p.items.map(x => ({ ...x }));
+  save(); if (!silencioso) toast('Guardado ✔');
+  return true;
+}
+function textoWsp(p) {
+  const c = cliente(p.clienteId);
+  const lineas = p.items.map(i => `• ${i.desc}${num(i.cant) !== 1 ? ' x' + i.cant : ''}: ${money(num(i.cant) * num(i.precio))}`).join('\n');
+  return `Hola ${c ? c.nombre.split(' ')[0] : ''}! Te paso el presupuesto N° ${p.num} de ${db.config.negocio}:\n\n${lineas}\n\n*TOTAL: ${money(total(p))}*\nVálido hasta el ${fdate(addDays(p.fecha, num(p.validez)))}.\n\nCualquier duda avisame 🙂`;
+}
+function pdfPres(p) {
+  const c = cliente(p.clienteId) || {}, k = db.config;
+  $('#print').innerHTML = `<div class="head"><div><h1>${esc(k.negocio)}</h1><div>${esc(k.sub)}</div>${k.tel ? `<div>Tel: ${esc(k.tel)}</div>` : ''}</div>${k.logo ? `<img src="${k.logo}" alt="">` : ''}</div>
+  <h2 style="margin:14px 0 2px">Presupuesto N° ${p.num}</h2>
+  <div>Fecha: ${fdate(p.fecha)} · Válido hasta: ${fdate(addDays(p.fecha, num(p.validez)))}</div>
+  <div style="margin-top:8px"><b>Cliente:</b> ${esc(c.nombre || '')}${c.dir ? ' · ' + esc(c.dir) : ''}${c.tel ? ' · ' + esc(c.tel) : ''}</div>
+  <table><tr><th>Descripción</th><th class="r">Cant.</th><th class="r">Unitario</th><th class="r">Subtotal</th></tr>
+  ${p.items.map(i => `<tr><td>${esc(i.desc)}</td><td class="r">${esc(i.cant)}</td><td class="r">${money(i.precio)}</td><td class="r">${money(num(i.cant) * num(i.precio))}</td></tr>`).join('')}</table>
+  <div class="tot">TOTAL: ${money(total(p))}</div>
+  <p style="white-space:pre-wrap;font-size:12px">${esc(p.notas)}</p>`;
+  const t = document.title; document.title = `Presupuesto ${p.num} - ${c.nombre || ''}`;
+  setTimeout(() => { window.print(); document.title = t; }, 100);
+}
+
+/* ---------- PRECIOS ---------- */
+const TIPOS = ['Mano de obra', 'Material', 'Equipo', 'Otro'];
+function vPrecios() {
+  const q = busca.toLowerCase();
+  const lista = db.precios.filter(x => !q || x.nombre.toLowerCase().includes(q)).sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nombre.localeCompare(b.nombre));
+  return `<h1>Precios y materiales</h1>
+  <input id="busca" placeholder="Buscar en la lista" value="${esc(busca)}">
+  <div class="row"><button class="btn" data-a="nuevoPrecio">+ Agregar</button><button class="btn ghost" data-a="subirPrecios">% Actualizar todos</button></div>
+  <div id="lista">${listaPrecios(lista)}</div>`;
+}
+function listaPrecios(lista) {
+  if (!lista.length) return '<div class="empty">Lista vacía. Cargá tus trabajos y materiales con costo y precio de venta.</div>';
+  return lista.map(x => {
+    const mg = num(x.costo) > 0 ? Math.round((num(x.precio) - num(x.costo)) / num(x.costo) * 100) : null;
+    return `<div class="card item" data-a="editPrecio" data-id="${x.id}"><div><b>${esc(x.nombre)}</b><span class="sub">${esc(x.tipo)} · costo ${money(x.costo)}${mg !== null ? ` · margen ${mg}%` : ''}</span></div><b>${money(x.precio)}</b></div>`;
+  }).join('');
+}
+function formPrecio(x = {}) {
+  return fld('Nombre *', 'nombre', x.nombre, 'text', 'required') +
+    `<label>Tipo</label><select name="tipo">${TIPOS.map(t => `<option ${t === x.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select>` +
+    fld('Costo (lo que te sale a vos)', 'costo', x.costo ?? '', 'text', 'inputmode="decimal"') +
+    fld('Precio de venta *', 'precio', x.precio ?? '', 'text', 'inputmode="decimal" required');
+}
+
+/* ---------- AJUSTES ---------- */
+function vAjustes() {
+  const k = db.config;
+  return `<h1>Ajustes</h1>
+  <form id="cfg" class="card">
+    ${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}
+    ${fld('Validez por defecto de presupuestos (días)', 'validez', k.validez, 'number')}${fld('Mantenimiento cada (meses)', 'mantMeses', k.mantMeses, 'number')}
+    ${fld('Condiciones por defecto', 'condiciones', k.condiciones, 'textarea')}
+    <label>Logo</label>${k.logo ? `<img src="${k.logo}" style="max-height:60px;display:block;margin-bottom:6px" alt="">` : ''}<input type="file" id="logo" accept="image/*">
+    <div class="row"><button class="btn">Guardar ajustes</button></div>
+  </form>
+  <h2>Backup</h2>
+  <div class="card"><p class="sub">Tus datos están guardados en este celular. Descargá un backup seguido, sobre todo antes de cambiar de teléfono o borrar datos del navegador.</p>
+  <div class="row"><button class="btn" data-a="backup">⬇️ Descargar backup</button><label class="btn ghost" style="margin:0">⬆️ Restaurar<input type="file" id="restore" accept=".json" hidden></label></div></div>`;
+}
+
+/* ---------- eventos ---------- */
+document.addEventListener('click', e => {
+  const g = e.target.closest('[data-go]');
+  if (g) { draft = null; return go(g.dataset.go); }
+  const el = e.target.closest('[data-a]'); if (!el) return;
+  const id = el.dataset.id, a = el.dataset.a;
+  const A = {
+    nuevoCliente: () => modal('Nuevo cliente', formCliente(), f => {
+      const c = { id: uid(), ...f, equipos: [] }; db.clientes.push(c); save(); go('cliente', c.id);
+    }),
+    abrirCliente: () => go('cliente', id),
+    editCliente: () => { const c = cliente(id); modal('Editar cliente', formCliente(c), f => { Object.assign(c, f); save(); render(); }); },
+    delCliente: () => {
+      if (db.presupuestos.some(p => p.clienteId === id)) return toast('Tiene presupuestos: borralos primero');
+      if (confirm('¿Eliminar este cliente?')) { db.clientes = db.clientes.filter(c => c.id !== id); save(); go('clientes'); }
+    },
+    nuevoEquipo: () => { const c = cliente(id); modal('Nuevo equipo', formEquipo(), f => { (c.equipos = c.equipos || []).push({ id: uid(), ...f }); save(); render(); }); },
+    editEquipo: () => {
+      const c = cliente(id), eq = c.equipos.find(x => x.id === el.dataset.eq);
+      modal('Editar equipo', formEquipo(eq) + `<label><input type="checkbox" name="borrar" style="width:auto"> Eliminar este equipo</label>`, f => {
+        if (f.borrar) c.equipos = c.equipos.filter(x => x.id !== eq.id); else { delete f.borrar; Object.assign(eq, f); }
+        save(); render();
+      });
+    },
+    mantHecho: () => { const eq = cliente(id).equipos.find(x => x.id === el.dataset.eq); eq.ultMant = today(); save(); render(); toast('Mantenimiento registrado'); },
+    nuevoPres: () => { draft = nuevoDraft(el.dataset.id || ''); go('editor'); },
+    abrirPres: () => { const p = db.presupuestos.find(x => x.id === id); draft = { ...p, items: p.items.map(i => ({ ...i })) }; go('editor'); },
+    filtro: () => { filtro = id; render(); },
+    cerrarEditor: () => { draft = null; go('presupuestos'); },
+    clienteRapido: () => modal('Cliente nuevo', fld('Nombre y apellido *', 'nombre', '', 'text', 'required') + fld('Teléfono / WhatsApp', 'tel', '', 'tel', 'inputmode="tel"') + fld('Dirección', 'dir'), f => {
+      const c = { id: uid(), ...f, notas: '', origen: '', equipos: [] }; db.clientes.push(c); save(); draft.clienteId = c.id; render();
+    }),
+    addManual: () => { draft.items.push({ desc: '', cant: 1, precio: '', costo: 0 }); render(); const l = document.querySelectorAll('#items .line'); if (l.length) l[l.length - 1].querySelector('input').focus(); },
+    addLista: () => {
+      if (!db.precios.length) return toast('Primero cargá tu lista en Precios');
+      modal('Agregar del listado', `<label>Ítem</label><select name="pid">${db.precios.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map(x => `<option value="${x.id}">${esc(x.nombre)} — ${money(x.precio)}</option>`).join('')}</select>` + fld('Cantidad', 'cant', 1, 'text', 'inputmode="decimal"'), f => {
+        const x = db.precios.find(y => y.id === f.pid);
+        draft.items.push({ desc: x.nombre, cant: num(f.cant) || 1, precio: x.precio, costo: x.costo || 0 }); render();
+      }, 'Agregar');
+    },
+    delItem: () => { draft.items.splice(Number(id), 1); render(); },
+    guardarPres: () => { if (guardarDraft()) render(); },
+    wspPres: () => {
+      if (!draft.clienteId || !draft.items.length) return toast('Elegí cliente y agregá ítems');
+      if (draft.estado === 'borrador') { draft.estado = 'enviado'; draft.fechaEnvio = today(); }
+      if (!guardarDraft(true)) return;
+      const c = cliente(draft.clienteId); render();
+      window.open(waLink(c.tel, textoWsp(draft)), '_blank');
+      toast('Marcado como enviado. Adjuntá el PDF si querés.');
+    },
+    pdfPres: () => { if (guardarDraft(true)) { render(); pdfPres(draft); } },
+    delPres: () => { if (confirm('¿Eliminar este presupuesto?')) { db.presupuestos = db.presupuestos.filter(p => p.id !== draft.id); save(); draft = null; go('presupuestos'); } },
+    nuevoPrecio: () => modal('Nuevo ítem', formPrecio(), f => { db.precios.push({ id: uid(), nombre: f.nombre, tipo: f.tipo, costo: num(f.costo), precio: num(f.precio) }); save(); render(); }),
+    editPrecio: () => {
+      const x = db.precios.find(y => y.id === id);
+      modal('Editar ítem', formPrecio(x) + `<label><input type="checkbox" name="borrar" style="width:auto"> Eliminar este ítem</label>`, f => {
+        if (f.borrar) db.precios = db.precios.filter(y => y.id !== id); else Object.assign(x, { nombre: f.nombre, tipo: f.tipo, costo: num(f.costo), precio: num(f.precio) });
+        save(); render();
+      });
+    },
+    subirPrecios: () => {
+      if (!db.precios.length) return toast('No hay precios cargados');
+      modal('Actualizar precios por %', fld('Porcentaje (ej: 10 sube, -5 baja)', 'pct', '', 'text', 'inputmode="decimal" required') +
+        `<label>Aplicar a</label><select name="que"><option value="ambos">Costo y precio de venta</option><option value="precio">Solo precio de venta</option></select>` +
+        `<label>Tipo</label><select name="tipo"><option value="">Todos</option>${TIPOS.map(t => `<option>${t}</option>`).join('')}</select>`, f => {
+          const k = 1 + num(f.pct) / 100;
+          if (k <= 0) { toast('Porcentaje inválido'); return false; }
+          let n = 0;
+          db.precios.forEach(x => { if (f.tipo && x.tipo !== f.tipo) return; x.precio = Math.round(num(x.precio) * k); if (f.que === 'ambos') x.costo = Math.round(num(x.costo) * k); n++; });
+          save(); render(); toast(`${n} precios actualizados`);
+        }, 'Aplicar');
+    },
+    backup: () => {
+      const b = new Blob([JSON.stringify(db)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `backup-brian-${today()}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+  };
+  if (A[a]) A[a]();
+});
+
+// campos del presupuesto en edición
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'busca') {
+    busca = t.value; const q = busca.toLowerCase();
+    if (view === 'clientes') $('#lista').innerHTML = listaClientes(db.clientes.filter(c => !q || (c.nombre + ' ' + c.tel + ' ' + c.dir).toLowerCase().includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre)));
+    if (view === 'precios') $('#lista').innerHTML = listaPrecios(db.precios.filter(x => !q || x.nombre.toLowerCase().includes(q)));
+    return;
+  }
+  if (view !== 'editor' || !draft) return;
+  if (t.dataset.i !== undefined) {
+    draft.items[Number(t.dataset.i)][t.dataset.f] = t.dataset.f === 'desc' ? t.value : t.value.replace(',', '.');
+    refreshTotals();
+  } else if (t.dataset.d && t.tagName !== 'SELECT') draft[t.dataset.d] = t.value;
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (view === 'editor' && draft && t.dataset.d && t.tagName === 'SELECT') { draft[t.dataset.d] = t.value; if (t.dataset.d === 'estado') render(); }
+  if (t.id === 'logo' && t.files[0]) {
+    const img = new Image(), r = new FileReader();
+    r.onload = () => { img.onload = () => {
+      const s = Math.min(1, 300 / img.width), c = document.createElement('canvas');
+      c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      db.config.logo = c.toDataURL('image/png'); save(); render(); toast('Logo cargado');
+    }; img.src = r.result; };
+    r.readAsDataURL(t.files[0]);
+  }
+  if (t.id === 'restore' && t.files[0]) {
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const d = JSON.parse(r.result);
+        if (!Array.isArray(d.clientes) || !Array.isArray(d.presupuestos)) throw 0;
+        if (!confirm('Esto reemplaza todos los datos actuales. ¿Seguir?')) return;
+        db = { ...structuredClone(DEF), ...d, config: { ...DEF.config, ...(d.config || {}) } }; save(); go('inicio'); toast('Backup restaurado ✔');
+      } catch (_) { toast('Archivo de backup inválido'); }
+    };
+    r.readAsText(t.files[0]);
+  }
+});
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'cfg') return;
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  Object.assign(db.config, f, { validez: num(f.validez) || 7, mantMeses: num(f.mantMeses) || 12 });
+  save(); toast('Ajustes guardados ✔'); render();
+});
+
+render();
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
