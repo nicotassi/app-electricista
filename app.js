@@ -98,7 +98,7 @@ function vInicio() {
   const prox = trabHoy[0], pc = prox && cliente(prox.clienteId);
   const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
   return `${installCard()}<img class="hdr-logo" src="logo.png" alt=""><div class="eyebrow">${esc(fecha)}</div>
-  <h1>Hola, ${esc(db.config.negocio.split(' ')[0])}</h1>
+  <h1>Hola, ${esc(miNombre())}</h1>
   <div class="hero" data-go="agenda">
     <div class="k">Trabajos de hoy</div><div class="bignum">${trabHoy.length}</div>
     <div class="hsub">${prox ? `Próximo: ${prox.hora ? esc(prox.hora) + ' hs · ' : ''}${esc(pc ? pc.nombre : '')}` : 'No tenés trabajos agendados para hoy'}</div>
@@ -287,11 +287,18 @@ function formPrecio(x = {}) {
 }
 
 /* ---------- AJUSTES ---------- */
+function miNombre() {
+  const n = (db.config.nombre || '').trim();
+  if (n) return n.split(' ')[0];
+  const em = (typeof meta !== 'undefined' && meta && meta.email) || '';
+  const l = em.split('@')[0].split(/[^a-zA-ZáéíóúñÁÉÍÓÚÑ]/)[0];
+  return l ? l.charAt(0).toUpperCase() + l.slice(1).toLowerCase() : '';
+}
 function vAjustes() {
   const k = db.config;
   return `<h1>Ajustes</h1>
   <form id="cfg" class="card">
-    ${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}${fld('Cotización del dólar (para precios en USD)', 'dolar', k.dolar, 'text', 'inputmode="decimal"')}${fld('Precio del kWh (para calcular consumo)', 'kwh', k.kwh, 'text', 'inputmode="decimal"')}${fld('Garantía por defecto (meses)', 'garantiaMeses', k.garantiaMeses, 'number')}${fld('Link para reseñas (Google Maps, etc.)', 'resena', k.resena)}
+    ${fld('Tu nombre (para el saludo)', 'nombre', k.nombre || miNombre())}${fld('Nombre del negocio', 'negocio', k.negocio)}${fld('Rubro / subtítulo', 'sub', k.sub)}${fld('Teléfono (para el PDF)', 'tel', k.tel, 'tel')}${fld('Cotización del dólar (para precios en USD)', 'dolar', k.dolar, 'text', 'inputmode="decimal"')}${fld('Precio del kWh (para calcular consumo)', 'kwh', k.kwh, 'text', 'inputmode="decimal"')}${fld('Garantía por defecto (meses)', 'garantiaMeses', k.garantiaMeses, 'number')}${fld('Link para reseñas (Google Maps, etc.)', 'resena', k.resena)}
     ${fld('Validez por defecto de presupuestos (días)', 'validez', k.validez, 'number')}${fld('Mantenimiento cada (meses)', 'mantMeses', k.mantMeses, 'number')}
     ${fld('Condiciones por defecto', 'condiciones', k.condiciones, 'textarea')}
     <label>Logo</label>${k.logo ? `<img src="${k.logo}" style="max-height:60px;display:block;margin-bottom:6px" alt="">` : ''}<input type="file" id="logo" accept="image/*">
