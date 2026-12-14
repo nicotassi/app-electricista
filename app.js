@@ -328,8 +328,8 @@ function installCard(fija) {
   return '';
 }
 /* ---------- tamaño de letra ---------- */
-const FS = [['Normal', 1], ['Grande', 1.15], ['Muy grande', 1.3], ['Enorme', 1.45]];
-function fsActual() { const f = parseFloat(localStorage.getItem('brian_fs')); return f >= 1 && f <= 1.6 ? f : 1; }
+const FS = [['Muy chica', 0.8], ['Chica', 0.9], ['Normal', 1], ['Grande', 1.15], ['Muy grande', 1.3]];
+function fsActual() { const f = parseFloat(localStorage.getItem('brian_fs')); if (!(f >= 0.7 && f <= 1.6)) return 1; let b = FS[0][1]; FS.forEach(x => { if (Math.abs(x[1] - f) < Math.abs(b - f)) b = x[1]; }); return b; }
 function fsCard() {
   const cur = fsActual();
   return `<div class="card"><div class="sub">Tamaño de letra</div><div class="fs-row">${FS.map(([n, v], i) => `<button class="${v === cur ? 'on' : ''}" data-a="fs" data-id="${v}" style="font-size:${(0.9 + i * 0.18).toFixed(2)}rem">A</button>`).join('')}</div><div class="sub">${esc((FS.find(x => x[1] === cur) || ['Normal'])[0])}</div></div>`;
