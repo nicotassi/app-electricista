@@ -157,17 +157,17 @@ function vCliente() {
     ${c.dir ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${mapLink(c.dir)}">Mapa</a>` : ''}
     <button class="btn sm ghost" data-a="editCliente" data-id="${c.id}">Editar</button>
   </div>
-  <h2>Equipos instalados</h2>
+  <h2>Equipos e instalaciones</h2>
   ${eqs.map(e => {
     const prox = e.fecha ? addMonths(e.ultMant || e.fecha, db.config.mantMeses) : '';
-    return `<div class="card"><b>${esc(e.marca)} ${esc(e.modelo)}</b> ${e.frig ? `· ${esc(e.frig)} frigorías` : ''}
+    return `<div class="card"><b>${esc((e.marca + ' ' + e.modelo).trim() || e.tipo || 'Equipo')}</b>${e.tipo ? ` <span class="sub">${esc(e.tipo)}</span>` : ''} ${e.frig ? `· ${esc(e.frig)} frigorías` : ''}
     <div class="sub">${e.serie ? 'N° serie: ' + esc(e.serie) + ' · ' : ''}${e.fecha ? 'Instalado: ' + fdate(e.fecha) : ''}${prox ? ' · Próx. mantenimiento: ' + fdate(prox) : ''}</div>
     ${e.notas ? `<div class="sub">${esc(e.notas)}</div>` : ''}
     <div class="row"><button class="btn sm ghost" data-a="editEquipo" data-id="${c.id}" data-eq="${e.id}">Editar</button>
     ${e.fecha ? `<button class="btn sm ghost" data-a="mantHecho" data-id="${c.id}" data-eq="${e.id}">Mantenimiento hecho hoy</button>` : ''}
     <button class="btn sm ghost" data-a="garantia" data-id="${c.id}" data-eq="${e.id}">📜 Garantía</button><button class="btn sm ghost" data-a="qrEquipo" data-id="${c.id}" data-eq="${e.id}">▦ QR</button></div></div>`;
-  }).join('') || '<div class="empty">Sin equipos cargados.</div>'}
-  <button class="btn ghost" data-a="nuevoEquipo" data-id="${c.id}">+ Agregar equipo</button>
+  }).join('') || '<div class="empty">Sin equipos ni instalaciones cargadas.</div>'}
+  <button class="btn ghost" data-a="nuevoEquipo" data-id="${c.id}">+ Agregar equipo / instalación</button>
   <h2>Trabajos</h2>
   ${db.trabajos.filter(t => t.clienteId === c.id).sort((a, b) => b.fecha.localeCompare(a.fecha)).map(filaTrabajo).join('') || '<div class="empty">Sin trabajos.</div>'}
   <button class="btn ghost" data-a="nuevoTrabajo" data-id="${c.id}">+ Agendar trabajo</button>
@@ -176,8 +176,9 @@ function vCliente() {
   <div class="row"><button class="btn" data-a="nuevoPres" data-id="${c.id}">+ Presupuesto para ${esc(c.nombre.split(' ')[0])}</button></div>
   <div class="row"><button class="btn bad sm" data-a="delCliente" data-id="${c.id}">Eliminar cliente</button></div>`;
 }
+const EQ_TIPOS = ['Aire acondicionado', 'Instalación eléctrica', 'Termotanque / calefón', 'Otro'];
 function formEquipo(e = {}) {
-  return fld('Marca', 'marca', e.marca) + fld('Modelo', 'modelo', e.modelo) + fld('Frigorías', 'frig', e.frig, 'text', 'inputmode="numeric"') +
+  return `<label>Tipo</label><select name="tipo">${EQ_TIPOS.map(t => `<option ${t === (e.tipo || 'Aire acondicionado') ? 'selected' : ''}>${t}</option>`).join('')}</select>` + fld('Marca', 'marca', e.marca) + fld('Modelo', 'modelo', e.modelo) + fld('Frigorías (solo aires)', 'frig', e.frig, 'text', 'inputmode="numeric"') +
     fld('N° de serie', 'serie', e.serie) + fld('Fecha de instalación', 'fecha', e.fecha || today(), 'date') + fld('Notas', 'notas', e.notas, 'textarea');
 }
 
@@ -264,10 +265,13 @@ function pdfPres(p) {
 
 /* ---------- PRECIOS ---------- */
 const TIPOS = ['Mano de obra', 'Material', 'Equipo', 'Otro'];
+const RUBROS = ['Aire acondicionado', 'Electricidad', 'General'];
+let precioRubro = 'todos';
+const preciosFiltrados = () => { const q = busca.toLowerCase(); return db.precios.filter(x => (!q || x.nombre.toLowerCase().includes(q)) && (precioRubro === 'todos' || (x.rubro || 'General') === precioRubro)).sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nombre.localeCompare(b.nombre)); };
 function vPrecios() {
-  const q = busca.toLowerCase();
-  const lista = db.precios.filter(x => !q || x.nombre.toLowerCase().includes(q)).sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nombre.localeCompare(b.nombre));
+  const lista = preciosFiltrados();
   return `<h1>Precios y materiales</h1>
+  <div class="chips">${['todos'].concat(RUBROS).map(r => `<button class="chip ${r === precioRubro ? 'on' : ''}" data-a="precioRubro" data-id="${r}">${r === 'todos' ? 'Todos' : r}</button>`).join('')}</div>
   <input id="busca" placeholder="Buscar en la lista" value="${esc(busca)}">
   <div class="row"><button class="btn" data-a="nuevoPrecio">+ Agregar</button><button class="btn ghost" data-a="subirPrecios">% Actualizar todos</button></div>
   <div id="lista">${listaPrecios(lista)}</div>`;
@@ -275,11 +279,12 @@ function vPrecios() {
 function listaPrecios(lista) {
   if (!lista.length) return '<div class="empty">Lista vacía. Cargá tus trabajos y materiales con su precio.</div>';
   return lista.map(x => {
-    return `<div class="card item" data-a="editPrecio" data-id="${x.id}"><div><b>${esc(x.nombre)}</b><span class="sub">${esc(x.tipo)} ${num(x.usd) > 0 ? ' · USD ' + num(x.usd) : ''}</span></div><b>${money(pvp(x))}</b></div>`;
+    return `<div class="card item" data-a="editPrecio" data-id="${x.id}"><div><b>${esc(x.nombre)}</b><span class="sub">${esc(x.rubro || 'General')} · ${esc(x.tipo)} ${num(x.usd) > 0 ? ' · USD ' + num(x.usd) : ''}</span></div><b>${money(pvp(x))}</b></div>`;
   }).join('');
 }
 function formPrecio(x = {}) {
   return fld('Nombre *', 'nombre', x.nombre, 'text', 'required') +
+    `<label>Rubro</label><select name="rubro">${RUBROS.map(t => `<option ${t === (x.rubro || (precioRubro !== 'todos' ? precioRubro : 'General')) ? 'selected' : ''}>${t}</option>`).join('')}</select>` +
     `<label>Tipo</label><select name="tipo">${TIPOS.map(t => `<option ${t === x.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select>` +
     fld('Precio en pesos *', 'precio', (x.precio == null ? '' : x.precio), 'text', 'inputmode="decimal" required') +
     `<div class="sub" style="margin-top:8px">Opcional: si lo fijás en dólares, el precio en pesos se calcula con la cotización de Ajustes.</div>` +
@@ -394,11 +399,12 @@ document.addEventListener('click', e => {
     },
     pdfPres: () => { if (guardarDraft(true)) { render(); pdfPres(draft); } },
     delPres: () => { if (confirm('¿Eliminar este presupuesto?')) { db.presupuestos = db.presupuestos.filter(p => p.id !== draft.id); save(); draft = null; go('presupuestos'); } },
-    nuevoPrecio: () => modal('Nuevo ítem', formPrecio(), f => { db.precios.push({ id: uid(), nombre: f.nombre, tipo: f.tipo, precio: num(f.precio), usd: num(f.usd) }); save(); render(); }),
+    precioRubro: () => { precioRubro = id; render(); },
+    nuevoPrecio: () => modal('Nuevo ítem', formPrecio(), f => { db.precios.push({ id: uid(), nombre: f.nombre, rubro: f.rubro, tipo: f.tipo, precio: num(f.precio), usd: num(f.usd) }); save(); render(); }),
     editPrecio: () => {
       const x = db.precios.find(y => y.id === id);
       modal('Editar ítem', formPrecio(x) + `<label><input type="checkbox" name="borrar" style="width:auto"> Eliminar este ítem</label>`, f => {
-        if (f.borrar) db.precios = db.precios.filter(y => y.id !== id); else Object.assign(x, { nombre: f.nombre, tipo: f.tipo, precio: num(f.precio), usd: num(f.usd) });
+        if (f.borrar) db.precios = db.precios.filter(y => y.id !== id); else Object.assign(x, { nombre: f.nombre, rubro: f.rubro, tipo: f.tipo, precio: num(f.precio), usd: num(f.usd) });
         save(); render();
       });
     },
@@ -429,7 +435,7 @@ document.addEventListener('input', e => {
   if (t.id === 'busca') {
     busca = t.value; const q = busca.toLowerCase();
     if (view === 'clientes') $('#lista').innerHTML = listaClientes(db.clientes.filter(c => !q || (c.nombre + ' ' + c.tel + ' ' + c.dir).toLowerCase().includes(q)).sort((a, b) => a.nombre.localeCompare(b.nombre)));
-    if (view === 'precios') $('#lista').innerHTML = listaPrecios(db.precios.filter(x => !q || x.nombre.toLowerCase().includes(q)));
+    if (view === 'precios') $('#lista').innerHTML = listaPrecios(preciosFiltrados());
     return;
   }
   if (view !== 'editor' || !draft) return;

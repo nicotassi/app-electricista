@@ -16,6 +16,8 @@ function eqDe(el) { const c = cliente(el.dataset.id); return [c, c && c.equipos.
 const MSG = {
   mant: n => `Hola {nombre}! Se acerca el verano ☀️ y es un buen momento para el mantenimiento de tu aire acondicionado: limpieza, control de gas y desagüe, para que rinda mejor y gaste menos. ¿Te reservo un turno? — ${n}`,
   resena: n => `Hola {nombre}! Gracias por confiar en ${n} 🙌. Si quedaste conforme, ¿me dejás una reseña? ${db.config.resena || ''}\nY si conocés a alguien que necesite electricidad o aire acondicionado, ¡pasame su contacto! 🙏`,
+  elec: n => `Hola {nombre}! Te recomiendo una revisión de tu instalación eléctrica: estado del tablero, térmicas, diferencial y puesta a tierra. Es rápido y evita problemas y riesgos. ¿Coordinamos una visita? — ${n}`,
+  promoElec: n => `Hola {nombre}! Hacemos instalaciones y reparaciones eléctricas: tableros, térmicas, tomas, iluminación y más 💡. Pedime presupuesto sin compromiso. — ${n}`,
   promo: n => `Hola {nombre}! Esta temporada tenemos promoción en instalación y service de aires acondicionados 🌬️. Consultame sin compromiso. — ${n}`
 };
 let msgTxt = null, msgFiltro = 'todos';
@@ -35,7 +37,7 @@ EXTRA.mensajes = function vMensajes() {
   if (msgTxt === null) msgTxt = MSG.mant(db.config.negocio);
   return `<button class="back" data-go="mas">‹ Más</button><h1>Mensajes a clientes</h1>
   <p class="sub">Elegí un mensaje, editalo si querés y mandáselo a cada cliente por WhatsApp. <b>{nombre}</b> se reemplaza solo.</p>
-  <div class="chips"><button class="chip" data-a="msgTpl" data-id="mant">☀️ Mantenimiento</button><button class="chip" data-a="msgTpl" data-id="resena">⭐ Reseña y recomendados</button><button class="chip" data-a="msgTpl" data-id="promo">🏷️ Promoción</button></div>
+  <div class="chips"><button class="chip" data-a="msgTpl" data-id="mant">☀️ Service de aire</button><button class="chip" data-a="msgTpl" data-id="elec">⚡ Revisión eléctrica</button><button class="chip" data-a="msgTpl" data-id="resena">⭐ Reseña y recomendados</button><button class="chip" data-a="msgTpl" data-id="promo">🏷️ Promo aires</button><button class="chip" data-a="msgTpl" data-id="promoElec">🏷️ Promo electricidad</button></div>
   <textarea id="msgt" style="min-height:120px">${esc(msgTxt)}</textarea>
   <div class="chips" style="margin-top:8px">${[['todos', 'Todos'], ['equipos', 'Con equipos instalados'], ['mant', 'Con mantenimiento próximo']].map(([k, n]) => `<button class="chip ${k === msgFiltro ? 'on' : ''}" data-a="msgFiltro" data-id="${k}">${n}</button>`).join('')}</div>
   <div id="lista">${listaMsg()}</div>`;
@@ -178,7 +180,7 @@ function vMas() {
   ${it('biblioteca', '📚 Biblioteca técnica', 'Códigos de error y manuales')}
   ${it('precios', '💲 Precios y materiales', 'Tu lista de precios y actualización por %')}
   ${it('ajustes', '⚙️ Ajustes', 'Cuenta, tamaño de letra, logo y backup')}
-  ${fsCard()}${syncBadge()}<div class="sub" style="margin-top:12px">Versión 13 · <a href="#" data-a="actualizar" style="color:var(--ink);font-weight:700">Actualizar app</a></div>`;
+  ${fsCard()}${syncBadge()}<div class="sub" style="margin-top:12px">Versión 14 · <a href="#" data-a="actualizar" style="color:var(--ink);font-weight:700">Actualizar app</a></div>`;
 }
 
 /* ---------- acciones ---------- */
