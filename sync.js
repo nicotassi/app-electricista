@@ -192,6 +192,14 @@ async function salir() {
   await flush(); authMode = 'login'; authErr = ''; go('auth');
 }
 Object.assign(B, {
+  actualizar: () => {
+    toast('Actualizando…');
+    const fin = () => location.reload();
+    const tareas = [];
+    if (window.caches) tareas.push(caches.keys().then(k => Promise.all(k.map(x => caches.delete(x)))));
+    if (navigator.serviceWorker) tareas.push(navigator.serviceWorker.getRegistrations().then(r => Promise.all(r.map(x => x.unregister()))));
+    Promise.all(tareas).then(fin, fin);
+  },
   instOcultar: () => { try { localStorage.setItem('brian_inst_off', '1'); } catch (_) { /* nada */ } render(); },
   copiarLink: () => { const u = location.href.split('#')[0]; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => toast('Link copiado ✔'), () => toast(u)); },
   instAndroid: async () => { if (!promptAndroid) return; promptAndroid.prompt(); try { await promptAndroid.userChoice; } catch (_) { /* nada */ } promptAndroid = null; render(); },
