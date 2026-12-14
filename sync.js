@@ -235,6 +235,10 @@ async function boot() {
     addEventListener('online', () => schedSync(500));
     addEventListener('offline', updateBadge);
   }
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    const had = !!navigator.serviceWorker.controller; let rl = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !rl) { rl = true; if (!document.querySelector('.sheet,.modal')) location.reload(); } });
+    navigator.serviceWorker.register('sw.js').then(r => { try { r.update(); } catch (_) { /* nada */ } }).catch(() => {});
+  }
 }
 boot();
