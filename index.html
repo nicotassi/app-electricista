@@ -39,10 +39,16 @@
 <script>
 /* Si la app no logra arrancar (iPhone con iOS muy viejo), avisar en vez de dejar la pantalla en blanco */
 setTimeout(function () {
-  if (window.__brianOk) return;
   var a = document.getElementById('app');
-  if (!a) return;
-  a.innerHTML = '<div style="padding:24px;font:18px/1.5 -apple-system,sans-serif;color:#15130f"><h2 style="font-size:24px">No pude iniciar la app</h2><p>Lo más probable es que la versión de iOS de este iPhone sea muy vieja o que se esté usando un navegador que no es Safari.</p><p>1) Abrí este link en <b>Safari</b>.<br>2) Si sigue igual, actualizá el iPhone: <b>Ajustes → General → Actualización de software</b>.</p><p style="color:#6a6455;font-size:15px">Si no se puede actualizar, avisale a quien te pasó la app.</p></div>';
+  if (!a || (window.__brianOk && a.innerHTML.length > 20)) return;
+  a.innerHTML = '<div style="padding:24px;font:18px/1.5 -apple-system,sans-serif;color:#15130f"><h2 style="font-size:24px">No pude iniciar la app</h2><p>Tocá «Reparar y reintentar». Si sigue igual, puede ser que la versión de iOS sea muy vieja o que se esté usando un navegador que no es Safari.</p><p>1) Abrí este link en <b>Safari</b>.<br>2) Si sigue igual, actualizá el iPhone: <b>Ajustes → General → Actualización de software</b>.</p><p style="color:#6a6455;font-size:15px">Si no se puede actualizar, avisale a quien te pasó la app.</p><p><button id="rep" style="font:700 18px sans-serif;padding:14px 20px;border-radius:30px;border:0;background:#15130f;color:#fff">Reparar y reintentar</button></p></div>';
+  document.getElementById('rep').onclick = function () {
+    var fin = function () { location.reload(); };
+    var t = [];
+    if (window.caches) t.push(caches.keys().then(function (k) { return Promise.all(k.map(function (x) { return caches.delete(x); })); }));
+    if (navigator.serviceWorker) t.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+    Promise.all(t).then(fin, fin);
+  };
 }, 5000);
 </script>
 </body>

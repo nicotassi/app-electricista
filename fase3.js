@@ -178,7 +178,7 @@ function vMas() {
   ${it('biblioteca', '📚 Biblioteca técnica', 'Códigos de error y manuales')}
   ${it('precios', '💲 Precios y materiales', 'Tu lista de precios y actualización por %')}
   ${it('ajustes', '⚙️ Ajustes', 'Cuenta, tamaño de letra, logo y backup')}
-  ${fsCard()}${syncBadge()}<div class="sub" style="margin-top:12px">Versión 11 · <a href="#" data-a="actualizar" style="color:var(--ink);font-weight:700">Actualizar app</a></div>`;
+  ${fsCard()}${syncBadge()}<div class="sub" style="margin-top:12px">Versión 13 · <a href="#" data-a="actualizar" style="color:var(--ink);font-weight:700">Actualizar app</a></div>`;
 }
 
 /* ---------- acciones ---------- */
